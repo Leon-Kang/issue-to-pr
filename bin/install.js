@@ -49,7 +49,12 @@ function candidates() {
   }
 
   try {
-    const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
+    // stderr is discarded: outside a repository git complains, and that
+    // complaint is not the user's problem — it just means no project target.
+    const root = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
     if (root) found.push({ path: path.join(root, '.agents', 'skills', SKILL_NAME), label: `project (${root})` });
   } catch {
     // Not inside a repository; a project-level install is simply not offered.
