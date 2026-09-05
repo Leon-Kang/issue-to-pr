@@ -48,9 +48,9 @@ issue → 侦察 → 情报门 → 计划门 → 写代码 → 验证 → 评审
 ## 安装
 
 ```bash
-npx issue-to-pr                 # 选择安装位置
-npx issue-to-pr --all --yes     # 装到所有检测到的位置，无需交互
-npm i -g issue-to-pr            # 可选：让 `i2pr` 进入 PATH
+npx @liangnkang/issue-to-pr              # 选择安装位置
+npx @liangnkang/issue-to-pr --all --yes  # 装到所有检测到的位置，无需交互
+npm i -g @liangnkang/issue-to-pr         # 可选：让 `i2pr` 进入 PATH
 ```
 
 skill 自包含且零依赖，装在哪都能直接跑。配置放在 skill 目录之外，升级不会被覆盖。

@@ -1,6 +1,9 @@
 {
-  "name": "issue-to-pr",
+  "name": "@liangnkang/issue-to-pr",
   "version": "0.1.0",
+  "publishConfig": {
+    "access": "public"
+  },
   "description": "AI agent skill: issue tracker → recon → approved plan → code fix → pull request, with human gates. Tracker- and host-agnostic.",
   "type": "module",
   "bin": {

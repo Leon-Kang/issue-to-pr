@@ -87,10 +87,10 @@ if (flags.help || flags.h) {
   process.stdout.write(`issue-to-pr installer
 
 USAGE
-  npx issue-to-pr                      Pick a target interactively
-  npx issue-to-pr --all --yes          Install to every detected target, no prompts
-  npx issue-to-pr --target PATH        Install to an explicit directory
-  npx issue-to-pr --list               List detected targets as JSON
+  npx @liangnkang/issue-to-pr                  Pick a target interactively
+  npx @liangnkang/issue-to-pr --all --yes      Install to every detected target, no prompts
+  npx @liangnkang/issue-to-pr --target PATH    Install to an explicit directory
+  npx @liangnkang/issue-to-pr --list           List detected targets as JSON
 
 NOTES
   Configuration lives in ~/.config/issue-to-pr/config.json and in each
@@ -157,7 +157,7 @@ const onPath = (process.env.PATH ?? '')
 
 process.stdout.write(`
 Next:
-  1. ${onPath ? 'i2pr is on PATH.' : 'Optional: npm i -g issue-to-pr, so the CLI is simply "i2pr".'}
+  1. ${onPath ? 'i2pr is on PATH.' : 'Optional: npm i -g @liangnkang/issue-to-pr, so the CLI is simply "i2pr".'}
   2. i2pr config init --id NAME --type jira --site https://your-site.atlassian.net \\
        --email you@example.com --token-env YOUR_TOKEN_VAR
   3. In a repository: i2pr repo detect && i2pr toolchain detect

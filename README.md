@@ -70,9 +70,9 @@ both cases and guessing wrong would skip the gates.
 ## Install
 
 ```bash
-npx issue-to-pr                 # pick a target
-npx issue-to-pr --all --yes     # every detected target, no prompts
-npm i -g issue-to-pr            # optional: puts `i2pr` on PATH
+npx @liangnkang/issue-to-pr              # pick a target
+npx @liangnkang/issue-to-pr --all --yes  # every detected target, no prompts
+npm i -g @liangnkang/issue-to-pr         # optional: puts `i2pr` on PATH
 ```
 
 The skill is self-contained and has no dependencies, so it runs from wherever it
