@@ -1,0 +1,5 @@
+node_modules/
+.DS_Store
+
+# Per-repo overrides are meant to be committed; local secrets are not.
+.issue-to-pr.local.json

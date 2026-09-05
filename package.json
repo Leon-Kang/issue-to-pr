@@ -1,0 +1,39 @@
+{
+  "name": "issue-to-pr",
+  "version": "0.1.0",
+  "description": "AI agent skill: issue tracker → recon → approved plan → code fix → pull request, with human gates. Tracker- and host-agnostic.",
+  "type": "module",
+  "bin": {
+    "issue-to-pr": "bin/install.js",
+    "i2pr": "bin/i2pr.js"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "references/",
+    "SKILL.md"
+  ],
+  "keywords": [
+    "ai-agent",
+    "skill",
+    "jira",
+    "linear",
+    "github-issues",
+    "github",
+    "gitlab",
+    "pull-request",
+    "automation"
+  ],
+  "author": "Leon Kang",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Leon-Kang/issue-to-pr.git"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
