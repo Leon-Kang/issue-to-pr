@@ -55,8 +55,9 @@ capabilities()                                                  -> { nativeDraft
 
 ```
 IssueRef    { tracker, key, project?, url }
-Issue       { ref, title, body, type, priority, status, assignee, labels,
-              components, links: IssueRef[], attachments: Attachment[], comments: Comment[] }
+Issue       { ref, title, body, environment, customFields: { id, name, text }[],
+              type, priority, status, assignee, labels, components,
+              links: IssueRef[], attachments: Attachment[], comments: Comment[] }
 Attachment  { filename, mimeType, readable, url?, anchor? }
 Comment     { id, author, body, createdAt, url }
 
@@ -66,9 +67,15 @@ PullRequest { provider, number, url, title, source, target, draft, state }
 Feedback    { kind, author, body, url, createdAt, state?, path?, line?, resolved }
 ```
 
-`Attachment.readable` is explicit because no tracker reliably serves attachment
-bodies to an agent. The policy layer requires the agent to say it could not read an
-image rather than infer its contents, and this flag is what it keys off.
+`Attachment.readable` is explicit because not every path can fetch attachment
+bodies: Jira serves them to a credential, GitHub Issues images in a private
+repository need a browser session. The policy layer requires the agent to say it
+could not read an image rather than infer its contents, and this flag is what it
+keys off.
+
+`Issue.customFields` holds prose custom fields — acceptance criteria, repro steps,
+expected results. Their IDs differ per site, so the Jira provider finds them by
+field type, and an intel check that looks only at the description misses them.
 
 `Repository.isFork` and `upstream` exist so a pull request from a fork targets the
 upstream repository with an `owner:branch` head, instead of silently opening a PR
@@ -81,7 +88,7 @@ Precedence, lowest to highest:
 1. Built-in defaults
 2. `~/.config/issue-to-pr/config.json` — identity and sites (user level)
 3. `<repo>/.issue-to-pr.json` — conventions, commands, target branch (committed, team-shared)
-4. `<repo>/.issue-to-pr.local.json` — personal overrides (gitignored)
+4. `<repo>/.issue-to-pr.local.json` — personal overrides (keep it in `.gitignore`; nothing adds it for you)
 5. `I2PR_*` environment variables
 6. CLI flags
 
@@ -131,6 +138,10 @@ These are the predecessor's known defects, stated as requirements so tests can p
   configured values, so the setup flow reports what the remote actually says.
 - **Errors carry stable codes and redacted messages.** No token, credential-bearing
   URL, or raw API body reaches stdout.
+- **Toolchain commands never cross languages.** Test, lint and format come from the
+  ecosystem that carries the tests, or the Makefile. Another language's commands
+  are reported separately; borrowing them sends the agent to fix code it never
+  touched.
 
 ## Error codes
 
@@ -143,18 +154,26 @@ These are the predecessor's known defects, stated as requirements so tests can p
 
 Text in, text out, `--format json` everywhere, no interactive prompts.
 
+`i2pr --help` is the authoritative list:
+
 ```
-i2pr config show [--repo PATH]
+i2pr config init --id NAME --type jira --site URL [--email E] [--token-env VAR] [--projects A,B]
+i2pr config show
 i2pr repo detect
-i2pr issue list   [--query JQL|--assignee me] [--limit N]
-i2pr issue get    KEY [--comments] [--format json]
-i2pr issue comment KEY --body-file -
-i2pr pr find      [--source BRANCH | --pr NUMBER|URL]
-i2pr pr create    --title T --source BRANCH [--target B] [--body-file -]
-i2pr pr feedback  [--source BRANCH | --pr NUMBER|URL] [--since ISO8601] [--include-resolved]
-i2pr convention branch --key KEY --type TYPE --summary TEXT
-i2pr convention commit --key KEY --type TYPE --scope S --subject TEXT
 i2pr toolchain detect
+i2pr branches --key KEY
+i2pr issue list   [--query Q] [--limit N] [--tracker ID]
+i2pr issue get    KEY [--no-comments] [--download DIR]
+i2pr issue comment KEY --body TEXT | --body-file PATH|-
+i2pr issue transition KEY TO
+i2pr pr find      [--source BRANCH | --pr NUMBER|URL]
+i2pr pr create    --title T --source BRANCH [--target B] [--body-file PATH|-] [--no-draft]
+i2pr pr feedback  [--source BRANCH | --pr NUMBER|URL] [--since ISO8601] [--include-resolved] [--include-self]
+i2pr convention branch --key KEY --type TYPE --summary TEXT
+i2pr convention commit --key KEY --type TYPE --subject TEXT [--scope S] [--module M]
+i2pr convention pr-body
+i2pr convention check-comment --body-file -
+i2pr convention test-url --key KEY
 ```
 
 ## Scope of v0.1

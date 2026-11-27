@@ -110,7 +110,7 @@ a surprising setting is one command away from being explained.
 
 Lowest to highest: built-in defaults → `~/.config/issue-to-pr/config.json` (sites
 and credential sources) → `<repo>/.issue-to-pr.json` (committed, team-shared) →
-`<repo>/.issue-to-pr.local.json` (gitignored) → `I2PR_*` environment → `--set`
+`<repo>/.issue-to-pr.local.json` (add it to `.gitignore`) → `I2PR_*` environment → `--set`
 flags.
 
 This is why one install serves a `main` repo, a `develop` repo, a pnpm repo and a

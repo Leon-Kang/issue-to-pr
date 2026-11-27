@@ -83,7 +83,7 @@ cd ~/work/web && i2pr repo detect && i2pr toolchain detect
 
 ### 分层
 
-从低到高：内置默认 → `~/.config/issue-to-pr/config.json`（站点与凭据来源）→ `<repo>/.issue-to-pr.json`（提交进仓库、团队共享）→ `<repo>/.issue-to-pr.local.json`（gitignore）→ `I2PR_*` 环境变量 → `--set` 参数。
+从低到高：内置默认 → `~/.config/issue-to-pr/config.json`（站点与凭据来源）→ `<repo>/.issue-to-pr.json`（提交进仓库、团队共享）→ `<repo>/.issue-to-pr.local.json`（需自行加入 `.gitignore`）→ `I2PR_*` 环境变量 → `--set` 参数。
 
 这就是一份安装能同时服务 `main` 仓库、`develop` 仓库、pnpm 仓库和 pytest 仓库的原因，也是两个 Jira 站点能共存的原因。
 

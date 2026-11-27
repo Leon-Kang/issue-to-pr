@@ -75,8 +75,8 @@ i2pr toolchain detect           # how this repo tests, lints and formats
 ```
 
 - Tracker access: **prefer an MCP server when one is connected** — it needs no
-  credential. `i2pr issue …` is the path when there is no MCP, and the only path
-  that can download an attachment. See `references/trackers.md`.
+  credential, and the Atlassian MCP can download attachments too. `i2pr issue …`
+  is the path when there is no MCP. See `references/trackers.md`.
 - Git host access: `gh auth login --hostname HOST` or `glab auth login --hostname HOST`.
   Never ask for or store a git host token; the CLIs own those.
 - If `i2pr repo detect` reports `TargetBranch: (unresolved)`, ask the user which
@@ -98,11 +98,15 @@ actionable one. Do not start work off the back of a list.
 
 Work the whole checklist before forming an opinion.
 
-1. **The issue and its full comment thread.** `i2pr issue get KEY` returns both.
-   Requirements, repro details, a branch someone already started, and prior
-   decisions live in comments at least as often as in the description.
+1. **The issue and its full comment thread.** `i2pr issue get KEY` returns both,
+   plus prose custom fields such as acceptance criteria and repro steps, which
+   many sites keep outside the description. Requirements, repro details, a branch
+   someone already started, and prior decisions live in comments at least as
+   often as in the description. When the issue links to another one for its spec,
+   read that one's comments and images too; designs are often revised there.
 2. **Images.** The output lists every image with the text it follows. If an
-   attachment is downloadable, fetch it and actually look at it:
+   attachment is downloadable, fetch it and actually look at it — through the
+   MCP (see `references/trackers.md`), or:
    ```bash
    i2pr issue get KEY --download /tmp/i2pr-KEY
    ```
@@ -152,11 +156,15 @@ If anything is uncommitted or untracked, **stop and ask** how to handle it.
 **Never stash automatically.**
 
 ```bash
-git checkout <target> && git pull --ff-only
-git checkout -b "$(i2pr convention branch --key KEY --type TYPE --summary 'SUMMARY')"
+git fetch origin
+git checkout --no-track -b "$(i2pr convention branch --key KEY --type TYPE --summary 'SUMMARY')" origin/<target>
 ```
 
-If the branch already exists, check it out and merge the target branch in. **If
+Branch from `origin/<target>`, never the local `<target>`: a local copy that is
+behind puts stale code under the change, and one that has diverged stops
+`git pull --ff-only` cold.
+
+If the branch already exists, check it out and merge `origin/<target>` in. **If
 the merge conflicts, stop and ask** — do not resolve someone else's conflict
 silently, and do not `git checkout --theirs` your way out of it.
 
@@ -170,7 +178,8 @@ rather than quietly widening the scope.
 
 Use the commands from `i2pr toolchain detect`, and only those. A `(none)` result
 means this project has no such command — that is an answer, not a problem to
-route around. Fix failures and re-run, up to three attempts, then report.
+route around. An `Also:` line lists another ecosystem in the repository; run its
+commands only when the change touches that code. Fix failures and re-run, up to three attempts, then report.
 
 ### Phase 6 — Code review (mandatory, before the push gate)
 
@@ -180,14 +189,17 @@ route around. Fix failures and re-run, up to three attempts, then report.
    yet, so a skill that wants a pull request URL cannot run — and a skill that
    defaults to committed changes must be told to look at the **uncommitted
    working tree**, or it will review an empty diff.
-3. If none exists, review it yourself against `git diff <target>`: does it fully
+3. If none exists, review it yourself against the whole change since the branch
+   point, new files included:
+   `git add -A && git diff --cached "$(git merge-base origin/<target> HEAD)"`. Does it fully
    address the issue, are there unhandled edge cases, is it consistent with the
    surrounding code, is the test coverage real.
 4. Fix every valid finding, re-run Phase 5, and summarize what was found and fixed.
 
 ### Phase 7 — Push gate
 
-Show what changed in 2-3 lines, `git diff <target> --stat`, the verification
+Show what changed in 2-3 lines,
+`git add -A && git diff --cached --stat "$(git merge-base origin/<target> HEAD)"`, the verification
 evidence, and the exact commit message. Ask for approval. Only then:
 
 ```bash
@@ -234,7 +246,8 @@ check does not need a six-section plan or a fourth approval.
    conflicts with the acceptance criteria, it changes a public API or data schema,
    or you cannot reproduce it. Everything else — naming, null checks, extracted
    helpers, missing tests, copy — is just work. Ship the rest and ask about the one.
-4. **Fix surgically.** Check `git diff <target>` and change only what was flagged.
+4. **Fix surgically.** Check
+   `git add -A && git diff --cached "$(git merge-base origin/<target> HEAD)"` and change only what was flagged.
    If review finds a real problem outside the feedback, report it rather than
    silently expanding the diff.
 5. **Verify and review** — Phases 5 and 6.

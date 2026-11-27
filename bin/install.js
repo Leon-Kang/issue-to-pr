@@ -15,7 +15,7 @@ import { execFileSync } from 'node:child_process';
 
 const PACKAGE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SKILL_NAME = 'issue-to-pr';
-const PAYLOAD = ['SKILL.md', 'references', 'lib', 'bin'];
+const PAYLOAD = ['SKILL.md', 'references', 'lib', 'bin', 'docs'];
 
 function parseArgs(argv) {
   const flags = {};

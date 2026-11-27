@@ -3,37 +3,42 @@
 ## MCP first, CLI second
 
 When an MCP server for the tracker is connected, use it: it needs no credential
-and it is usually already authorized as the user. `i2pr issue …` is the fallback,
-and the only path that can **download an attachment**.
+and it is usually already authorized as the user. `i2pr issue …` is the fallback.
 
-Whichever you use, two rules do not change.
+An issue read carelessly through the Atlassian MCP looks like an issue with no
+links, no discussion, no acceptance criteria and no screenshots — the most
+consequential way to misread one. Each of those needs its own call. `cloudId`
+takes the site hostname, e.g. `acme.atlassian.net`.
 
-**Ask for fields explicitly.** Both the Atlassian MCP and the REST API omit
-`comment`, `attachment` and `issuelinks` from their default field set. An issue
-fetched without them looks like an issue with no discussion and no screenshots,
-which is the most consequential way to misread one. Through MCP:
+**Standard fields, including links and type:** `view: "full"` with explicit
+`fields`. The default compact view drops `issuelinks` and `issuetype` even when
+`fields` lists them.
 
 ```
 getJiraIssue {
-  cloudId, issueIdOrKey: "PROJ-482",
-  fields: ["summary","description","status","issuetype","priority","labels",
-           "components","assignee","issuelinks","attachment","comment"],
-  responseContentFormat: "markdown"
+  cloudId, issueIdOrKey: "PROJ-482", view: "full",
+  fields: ["summary","description","environment","status","issuetype","priority",
+           "labels","components","assignee","issuelinks","attachment"],
+  responseContentFormat: "html"
 }
 ```
 
-An empty comment list from a call without `fields` is a missing parameter, not a
-quiet ticket. Do not conclude the thread is empty, and do not go hunting for a
-credential because of it.
+**Acceptance criteria and other custom fields:** a second `getJiraIssue` with
+`view: "evidence"` and no `fields`. It returns the site's custom fields under
+`fields.customFields`, keyed by display name ("Acceptance Criteria", "Steps to
+Reproduce"). Passing `fields` drops them, and this view carries no attachments.
 
-**Images need ADF, or the CLI.** In a markdown response every embedded image
-becomes `![](blob:…)`, and a `blob:` URL is unreachable, so the screenshot
-vanishes from the text with nothing left to show it existed. Re-read with
-`responseContentFormat: "adf"` as soon as an issue has attachments: each image
-stays a `media` node whose `attrs.alt` is the filename.
+**Comments:** `listJiraIssueComments`, paged until `isLast`. `getJiraIssue`
+reports how many comments there are, not what they say.
 
-```json
-{"type":"media","attrs":{"type":"file","id":"0d29…","alt":"actions.png"}}
+**Images need HTML.** In a markdown response every embedded image becomes
+`![](blob:…)`, and a `blob:` URL is unreachable, so the screenshot vanishes from
+the text with nothing left to show it existed. Read bodies with
+`responseContentFormat: "html"` (`adf` is rejected): each image is a media
+element whose `data-alt` is the filename.
+
+```html
+<div data-type="media" data-media-type="file" data-id="0d29…" data-alt="actions.png"></div>
 ```
 
 ## Attachments
@@ -45,16 +50,21 @@ Images:
   actions.png  [description]  after: "Send a voice message"
 ```
 
-That position is what ties an image to a requirement. With a tracker credential,
-download and actually look:
+That position is what ties an image to a requirement. Download it and actually
+look. With a tracker credential:
 
 ```bash
 i2pr issue get PROJ-482 --download /tmp/i2pr-PROJ-482
 ```
 
-There is no MCP tool that serves attachment bytes, and the REST content URL is
-403 unauthenticated. So when there is no credential: name the filename you could
-not read, say what you needed from it, and ask the user to paste it. A
+Through the Atlassian MCP, match the filename to the numeric `id` in
+`fields.attachment` and run `downloadJiraIssueAttachment` with that
+`attachmentId`. It returns a `downloadCommand` with a short-lived URL; run it at
+once, then open the file.
+
+GitHub Issues images have no download path here: images in a private repository
+need a browser session. When nothing can fetch an image, name the filename you
+could not read, say what you needed from it, and ask the user to paste it. A
 load-bearing image you cannot see is an intel gap. Treat it as one.
 
 ## Jira Cloud versus Server / Data Center

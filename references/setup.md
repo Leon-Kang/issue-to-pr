@@ -9,7 +9,7 @@ Lowest to highest precedence:
 | defaults | built in | conventions, no target branch, no commands |
 | user | `~/.config/issue-to-pr/config.json` | tracker sites and credential sources |
 | repo | `<repo>/.issue-to-pr.json` | target branch, conventions, commands — committed |
-| repo local | `<repo>/.issue-to-pr.local.json` | personal overrides — gitignored |
+| repo local | `<repo>/.issue-to-pr.local.json` | personal overrides — add it to `.gitignore` |
 | environment | `I2PR_*` | one-off overrides |
 | flags | `--set path=value` | debugging and scripted runs |
 
