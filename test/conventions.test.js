@@ -242,7 +242,49 @@ test('a polyglot repository reports every ecosystem it found', () => {
 
   assert.deepEqual(detected.ecosystems, ['javascript', 'go']);
   assert.equal(detected.test.command, 'pnpm run test');
-  assert.equal(detected.lint.command, 'go vet ./...', 'a gap is filled from the other ecosystem');
+  assert.equal(detected.lint.command, null, 'a gap is not filled with another language');
+  assert.equal(detected.others.find((other) => other.ecosystem === 'go').lint, 'go vet ./...');
+});
+
+test('a JavaScript repository with a Rust crate does not borrow cargo for lint and format', () => {
+  const detected = detectToolchain({
+    cwd: '/r',
+    fs: fakeFs({
+      '/r/package.json': JSON.stringify({ scripts: { test: 'jest', 'lint:src': 'biome lint .' } }),
+      '/r/yarn.lock': '',
+      '/r/Cargo.toml': '[package]',
+    }),
+  });
+
+  assert.equal(detected.ecosystem, 'javascript');
+  assert.equal(detected.test.command, 'yarn run test');
+  assert.equal(detected.lint.command, null);
+  assert.equal(detected.format.command, null);
+});
+
+test('the ecosystem that carries the tests is primary, even behind a tooling package.json', () => {
+  const detected = detectToolchain({
+    cwd: '/r',
+    fs: fakeFs({ '/r/package.json': JSON.stringify({ scripts: { prepare: 'husky' } }), '/r/go.mod': 'module x' }),
+  });
+
+  assert.deepEqual(detected.ecosystems, ['go', 'javascript']);
+  assert.equal(detected.test.command, 'go test ./...');
+  assert.equal(detected.lint.command, 'go vet ./...');
+});
+
+test('a Makefile target fills a gap the primary ecosystem leaves', () => {
+  const detected = detectToolchain({
+    cwd: '/r',
+    fs: fakeFs({
+      '/r/package.json': JSON.stringify({ scripts: { test: 'vitest', lint: 'eslint .' } }),
+      '/r/pnpm-lock.yaml': '',
+      '/r/Makefile': 'fmt:\n\tprettier --write .\n',
+    }),
+  });
+
+  assert.equal(detected.lint.command, 'pnpm run lint');
+  assert.deepEqual(detected.format, { command: 'make fmt', source: 'Makefile' });
 });
 
 test('an unrecognized repository returns nulls rather than a guess', () => {

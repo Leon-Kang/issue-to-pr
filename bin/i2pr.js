@@ -45,6 +45,7 @@ USAGE
   i2pr convention commit --key KEY --type TYPE --subject TEXT [--scope S] [--module M]
   i2pr convention pr-body
   i2pr convention check-comment    --body-file -
+  i2pr convention test-url --key KEY
 
 OPTIONS
   --format text|json    Output format (default: text)
@@ -184,6 +185,10 @@ const commands = {
         `Test:      ${payload.test.command ?? '(none)'}${payload.test.source ? `   [${payload.test.source}]` : ''}`,
         `Lint:      ${payload.lint.command ?? '(none)'}${payload.lint.source ? `   [${payload.lint.source}]` : ''}`,
         `Format:    ${payload.format.command ?? '(none)'}${payload.format.source ? `   [${payload.format.source}]` : ''}`,
+        ...payload.others.map(
+          (other) =>
+            `Also:      ${other.ecosystem} [${other.via}] — only for changes in that code: test ${other.test ?? '(none)'}, lint ${other.lint ?? '(none)'}, format ${other.format ?? '(none)'}`,
+        ),
       ].join('\n'),
     );
   },
@@ -217,14 +222,22 @@ const commands = {
     const key = positional[0];
     if (!key) throw new IssueToPrError(ErrorCode.INVALID_INPUT, 'usage: i2pr issue get KEY');
 
+    if (flags.download === true) {
+      throw new IssueToPrError(ErrorCode.INVALID_INPUT, 'usage: i2pr issue get KEY --download DIR');
+    }
+
     const { client } = openTracker({ config: resolved.config, issueKey: key, trackerId: flags.tracker, cwd });
     const issue = await client.getIssue(key, { comments: flags.comments !== false });
     const intel = summarizeIntel(issue);
 
-    if (flags.download && issue.attachments.length > 0 && client.downloadAttachment) {
-      issue.downloaded = [];
-      for (const attachment of issue.attachments) {
-        issue.downloaded.push(await client.downloadAttachment(attachment, flags.download));
+    if (flags.download && issue.attachments.length > 0) {
+      if (client.downloadAttachment) {
+        issue.downloaded = [];
+        for (const attachment of issue.attachments) {
+          issue.downloaded.push(await client.downloadAttachment(attachment, flags.download));
+        }
+      } else {
+        warn([`${client.type} attachments cannot be downloaded here; nothing was saved to ${flags.download}.`]);
       }
     }
 
@@ -239,6 +252,10 @@ const commands = {
       if (item.labels.length > 0) lines.push(`Labels: ${item.labels.join(', ')}`);
       if (item.links.length > 0) lines.push(`Linked: ${item.links.map((link) => link.key).join(', ')}`);
       lines.push('', item.body || '(no description)');
+      if (item.environment) lines.push('', 'Environment:', item.environment);
+      for (const field of item.customFields ?? []) {
+        lines.push('', `${field.name}:`, field.text);
+      }
 
       if (item.attachmentAnchors.length > 0) {
         lines.push('', 'Images:');
