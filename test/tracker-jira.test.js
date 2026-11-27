@@ -291,19 +291,21 @@ test('a missing credential names the setting to add', async () => {
   });
 });
 
-test('a credential can come from a command instead of the environment', async () => {
-  const { fetch, calls } = fakeFetch({ '/search/jql': { payload: { issues: [] } } });
-  const tracker = { ...CLOUD, tokenEnv: null, credentialCommand: 'pass show jira/acme' };
+test('a credential can come from a command with quoted arguments, and Jira URLs work as keys', async () => {
+  const { fetch, calls } = fakeFetch({
+    '/issue/PROJ-482': { payload: { key: 'PROJ-482', fields: { summary: 's', comment: { comments: [] } } } },
+  });
+  const tracker = { ...CLOUD, tokenEnv: null, credentialCommand: 'op read "op://Private/Jira Token/credential"' };
   const run = (command, args) => {
-    assert.deepEqual([command, ...args], ['pass', 'show', 'jira/acme']);
+    assert.deepEqual([command, ...args], ['op', 'read', 'op://Private/Jira Token/credential']);
     return { code: 0, stdout: 'from-keychain\n', stderr: '' };
   };
 
-  await createJiraTracker({ tracker, fetch, env: {}, run }).listIssues();
-  assert.equal(
-    calls[0].headers.Authorization,
-    `Basic ${Buffer.from('dev@acme.test:from-keychain').toString('base64')}`,
+  const issue = await createJiraTracker({ tracker, fetch, env: {}, run }).getIssue(
+    'https://acme.atlassian.net/browse/PROJ-482?focusedCommentId=99',
   );
+  assert.equal(issue.key, 'PROJ-482');
+  assert.ok(calls.some((call) => call.url.includes('/rest/api/3/issue/PROJ-482?')));
 });
 
 test('a transition is looked up by name and refused when unavailable', async () => {

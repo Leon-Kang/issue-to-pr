@@ -9,8 +9,15 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 import { ErrorCode, IssueToPrError, redact } from '../lib/errors.js';
+import { parseArgs, validateFlags } from '../lib/cli-args.js';
 import { resolveConfig, explain, globalConfigPath } from '../lib/config/index.js';
-import { openHost, resolveReview, currentBranch, findIssueBranches } from '../lib/git-host/index.js';
+import {
+  openHost,
+  resolveReview,
+  currentBranch,
+  findIssueBranches,
+  findIssueWorktrees,
+} from '../lib/git-host/index.js';
 import { openTracker, summarizeIntel } from '../lib/tracker/index.js';
 import {
   branchName,
@@ -25,79 +32,159 @@ import { detectToolchain } from '../lib/toolchain/index.js';
 const USAGE = `i2pr — issue tracker to pull request, provider-agnostic
 
 USAGE
-  i2pr config init --id NAME --type jira --site URL [--email E] [--token-env VAR] [--projects A,B]
+  i2pr config init --id NAME --type jira|github-issues [--site URL] [--email E]
+                   [--token-env VAR] [--repo OWNER/REPO] [--projects A,B] [--default] [--force]
   i2pr config show                 [--format text|json]
   i2pr repo detect                 [--format text|json]
   i2pr toolchain detect            [--format text|json]
   i2pr branches --key KEY          [--format text|json]
 
   i2pr issue list                  [--query Q] [--limit N] [--tracker ID]
-  i2pr issue get KEY               [--no-comments] [--download DIR]
-  i2pr issue comment KEY           --body TEXT | --body-file PATH|-
-  i2pr issue transition KEY TO
+  i2pr issue get KEY|URL           [--no-comments] [--download DIR] [--tracker ID]
+  i2pr issue comment KEY|URL       --body TEXT | --body-file PATH|- [--dry-run]
+  i2pr issue transition KEY|URL TO [--dry-run]
 
   i2pr pr find                     [--source BRANCH | --pr NUMBER|URL]
-  i2pr pr create --title T --source BRANCH [--target B] [--body-file PATH|-] [--no-draft]
+  i2pr pr create --title T --source BRANCH [--target B] [--body TEXT | --body-file PATH|-]
+                 [--no-draft] [--dry-run]
   i2pr pr feedback                 [--source BRANCH | --pr NUMBER|URL] [--since ISO8601]
                                    [--include-resolved] [--include-self]
+  i2pr pr checks                   [--source BRANCH | --pr NUMBER|URL]
 
   i2pr convention branch --key KEY --type TYPE --summary TEXT
   i2pr convention commit --key KEY --type TYPE --subject TEXT [--scope S] [--module M]
   i2pr convention pr-body
-  i2pr convention check-comment    --body-file -
+  i2pr convention check-comment    --body TEXT | --body-file PATH|-
   i2pr convention test-url --key KEY
 
 OPTIONS
   --format text|json    Output format (default: text)
   --set path=value      Override any config value, e.g. --set repo.targetBranch=main
   --cwd PATH            Run as if in this directory
-  -h, --help            Show this help
+  -h, --help            Show help (global, or for one subcommand)
 
 EXAMPLES
   i2pr repo detect --format json
   i2pr issue list --limit 10
-  i2pr issue get PROJ-482 --download /tmp/shots
+  i2pr issue get PROJ-482 --download /tmp/i2pr-PROJ-482
   i2pr pr feedback --since "$(git log -1 --format=%cI)"
+  i2pr pr checks --pr 42
   i2pr pr create --title "fix(web): PROJ-482 keep actions visible" \\
                  --source fix/PROJ-482-actions --body-file -
 `;
 
-function parseArgs(argv) {
-  const positional = [];
-  const flags = {};
-  const overrides = {};
+const COMMAND_SPECS = {
+  'config init': {
+    flags: ['id', 'type', 'site', 'deployment', 'email', 'token-env', 'projects', 'host', 'repo', 'default', 'force', 'dry-run'],
+    usage: 'i2pr config init --id NAME --type jira|github-issues [--site URL] [--email E] [--token-env VAR] [--projects A,B] [--repo OWNER/REPO] [--default] [--force]',
+    examples: [
+      'i2pr config init --id acme --type jira --site https://acme.atlassian.net --email you@acme.test --token-env ACME_TOKEN --projects PROJ,DFT',
+      'i2pr config init --id oss --type github-issues --repo owner/repo',
+    ],
+  },
+  'config show': {
+    flags: [],
+    usage: 'i2pr config show [--format text|json]',
+    examples: ['i2pr config show', 'i2pr config show --format json'],
+  },
+  'repo detect': {
+    flags: [],
+    usage: 'i2pr repo detect [--format text|json]',
+    examples: ['i2pr repo detect', 'i2pr repo detect --format json'],
+  },
+  'toolchain detect': {
+    flags: [],
+    usage: 'i2pr toolchain detect [--format text|json]',
+    examples: ['i2pr toolchain detect', 'i2pr toolchain detect --format json'],
+  },
+  branches: {
+    flags: ['key'],
+    usage: 'i2pr branches --key KEY [--format text|json]',
+    examples: ['i2pr branches --key PROJ-482', 'i2pr branches --key owner/repo#42 --format json'],
+  },
+  'issue list': {
+    flags: ['query', 'limit', 'tracker'],
+    usage: 'i2pr issue list [--query Q] [--limit N] [--tracker ID] [--format text|json]',
+    examples: ['i2pr issue list --limit 10', 'i2pr issue list --tracker acme --format json'],
+  },
+  'issue get': {
+    flags: ['comments', 'download', 'tracker'],
+    usage: 'i2pr issue get KEY|URL [--no-comments] [--download DIR] [--tracker ID] [--format text|json]',
+    examples: ['i2pr issue get PROJ-482', 'i2pr issue get PROJ-482 --download /tmp/i2pr-PROJ-482'],
+  },
+  'issue comment': {
+    flags: ['body', 'body-file', 'tracker', 'dry-run'],
+    usage: 'i2pr issue comment KEY|URL (--body TEXT | --body-file PATH|-) [--tracker ID] [--dry-run]',
+    examples: ["printf 'Fixed: overlap.\\nPR: https://.../pull/12\\n' | i2pr issue comment PROJ-482 --body-file -"],
+  },
+  'issue transition': {
+    flags: ['tracker', 'dry-run'],
+    usage: 'i2pr issue transition KEY|URL TO [--tracker ID] [--dry-run]',
+    examples: ['i2pr issue transition PROJ-482 "In Progress"'],
+  },
+  'pr find': {
+    flags: ['source', 'pr'],
+    usage: 'i2pr pr find [--source BRANCH | --pr NUMBER|URL] [--format text|json]',
+    examples: ['i2pr pr find', 'i2pr pr find --source fix/PROJ-482-actions', 'i2pr pr find --pr 42'],
+  },
+  'pr create': {
+    flags: ['title', 'source', 'target', 'body', 'body-file', 'draft', 'dry-run'],
+    usage: 'i2pr pr create --title T --source BRANCH [--target B] [--body TEXT | --body-file PATH|-] [--no-draft] [--dry-run]',
+    examples: ['i2pr pr create --title "fix(web): PROJ-482 actions" --source fix/PROJ-482-actions --body-file -'],
+  },
+  'pr feedback': {
+    flags: ['source', 'pr', 'since', 'include-resolved', 'include-self'],
+    usage: 'i2pr pr feedback [--source BRANCH | --pr NUMBER|URL] [--since ISO8601] [--include-resolved] [--include-self]',
+    examples: ['i2pr pr feedback --since "$(git log -1 --format=%cI)"', 'i2pr pr feedback --pr https://github.com/org/repo/pull/42'],
+  },
+  'pr checks': {
+    flags: ['source', 'pr'],
+    usage: 'i2pr pr checks [--source BRANCH | --pr NUMBER|URL] [--format text|json]',
+    examples: ['i2pr pr checks', 'i2pr pr checks --pr 42 --format json'],
+  },
+  'convention branch': {
+    flags: ['key', 'type', 'summary'],
+    usage: 'i2pr convention branch --key KEY --type TYPE --summary TEXT',
+    examples: ['i2pr convention branch --key PROJ-482 --type Bug --summary "Message actions unreachable"'],
+  },
+  'convention commit': {
+    flags: ['key', 'type', 'subject', 'scope', 'module'],
+    usage: 'i2pr convention commit --key KEY --type TYPE --subject TEXT [--scope S] [--module M]',
+    examples: ['i2pr convention commit --key PROJ-482 --type Bug --scope client --subject "keep actions visible"'],
+  },
+  'convention pr-body': {
+    flags: [],
+    usage: 'i2pr convention pr-body [--format text|json]',
+    examples: ['i2pr convention pr-body'],
+  },
+  'convention check-comment': {
+    flags: ['body', 'body-file'],
+    usage: 'i2pr convention check-comment (--body TEXT | --body-file PATH|-)',
+    examples: ["printf 'Fixed: overlap.\\nPR: https://.../pull/12\\n' | i2pr convention check-comment --body-file -"],
+  },
+  'convention test-url': {
+    flags: ['key'],
+    usage: 'i2pr convention test-url --key KEY',
+    examples: ['i2pr convention test-url --key PROJ-482'],
+  },
+};
 
-  for (let index = 0; index < argv.length; index += 1) {
-    const token = argv[index];
-    if (!token.startsWith('--')) {
-      positional.push(token);
-      continue;
-    }
-    const name = token.slice(2);
-    if (name === 'set') {
-      const [path, ...rest] = String(argv[++index] ?? '').split('=');
-      overrides[path] = rest.join('=');
-      continue;
-    }
-    if (name.startsWith('no-')) {
-      flags[name.slice(3)] = false;
-      continue;
-    }
-    const next = argv[index + 1];
-    if (next === undefined || next.startsWith('--')) {
-      flags[name] = true;
-    } else {
-      flags[name] = next;
-      index += 1;
-    }
-  }
-
-  return { positional, flags, overrides };
+function renderSubcommandHelp(name, spec) {
+  return [
+    `USAGE\n  ${spec.usage}`,
+    '',
+    'EXAMPLES',
+    ...spec.examples.map((example) => `  ${example}`),
+    '',
+    'GLOBAL OPTIONS',
+    '  --format text|json   --set path=value   --cwd PATH   -h, --help',
+    '',
+  ].join('\n');
 }
 
 function readBody(flags) {
   if (flags['body-file'] === '-') return readFileSync(0, 'utf8');
-  if (flags['body-file']) return readFileSync(flags['body-file'], 'utf8');
+  if (typeof flags['body-file'] === 'string') return readFileSync(flags['body-file'], 'utf8');
   if (typeof flags.body === 'string') return flags.body;
   return null;
 }
@@ -116,38 +203,77 @@ function warn(warnings = []) {
 
 const commands = {
   /**
-   * Writes a user-level config skeleton. Non-interactive by design: every value
-   * comes from a flag, so an agent can run it without a prompt.
+   * Writes or updates a tracker entry in the user-level config. Existing
+   * trackers and settings are preserved so multiple sites can coexist.
    */
   'config init'({ flags }) {
     const file = globalConfigPath(process.env);
-    if (existsSync(file) && !flags.force) {
-      throw new IssueToPrError(ErrorCode.CONFIG_INVALID, `${file} already exists. Pass --force to overwrite.`, {
-        file,
-      });
-    }
-    if (!flags.site && flags.type !== 'github-issues') {
+    const type = flags.type ?? 'jira';
+    if (!flags.site && type !== 'github-issues') {
       throw new IssueToPrError(
         ErrorCode.INVALID_INPUT,
-        'usage: i2pr config init --id NAME --type jira --site https://acme.atlassian.net --email you@acme.test --token-env ACME_TOKEN [--projects PROJ,DFT]',
+        `--site is required for tracker type "${type}"\n  usage: ${COMMAND_SPECS['config init'].usage}`,
       );
     }
 
-    const id = flags.id ?? 'default';
+    const id = String(flags.id ?? 'default');
     const tracker = {
       id,
-      type: flags.type ?? 'jira',
-      ...(flags.site ? { site: flags.site } : {}),
-      ...(flags.deployment ? { deployment: flags.deployment } : {}),
-      ...(flags.email ? { email: flags.email } : {}),
-      ...(flags['token-env'] ? { tokenEnv: flags['token-env'] } : {}),
-      ...(flags.projects ? { projects: String(flags.projects).split(',').map((entry) => entry.trim()) } : {}),
+      type,
+      ...(typeof flags.site === 'string' ? { site: flags.site } : {}),
+      ...(typeof flags.deployment === 'string' ? { deployment: flags.deployment } : {}),
+      ...(typeof flags.email === 'string' ? { email: flags.email } : {}),
+      ...(typeof flags['token-env'] === 'string' ? { tokenEnv: flags['token-env'] } : {}),
+      ...(typeof flags.host === 'string' ? { host: flags.host } : {}),
+      ...(typeof flags.repo === 'string' ? { repo: flags.repo } : {}),
+      ...(typeof flags.projects === 'string'
+        ? { projects: String(flags.projects).split(',').map((entry) => entry.trim()).filter(Boolean) }
+        : {}),
     };
 
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, `${JSON.stringify({ trackers: [tracker], defaultTracker: id }, null, 2)}\n`, { mode: 0o600 });
+    let current = { trackers: [], defaultTracker: null };
+    if (existsSync(file)) {
+      try {
+        const parsed = JSON.parse(readFileSync(file, 'utf8'));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          current = { trackers: [], defaultTracker: null, ...parsed };
+        }
+      } catch (error) {
+        if (!flags.force) {
+          throw new IssueToPrError(ErrorCode.CONFIG_INVALID, `${file} is not valid JSON (${error.message}). Pass --force to replace it.`, { file });
+        }
+      }
+    }
 
-    emit({ file, tracker }, flags, (payload) => `Wrote ${payload.file}`);
+    const existingList = Array.isArray(current.trackers) ? [...current.trackers] : [];
+    const existingIndex = existingList.findIndex((item) => item?.id === id);
+    if (existingIndex !== -1 && !flags.force) {
+      throw new IssueToPrError(
+        ErrorCode.CONFIG_INVALID,
+        `tracker "${id}" already exists in ${file}. Pass --force to update it, or choose another --id.`,
+        { file, id },
+      );
+    }
+    if (existingIndex !== -1) existingList[existingIndex] = tracker;
+    else existingList.push(tracker);
+
+    const nextConfig = {
+      ...current,
+      trackers: existingList,
+      defaultTracker: flags.default || !current.defaultTracker ? id : current.defaultTracker,
+    };
+
+    if (flags['dry-run']) {
+      emit({ file, tracker, config: nextConfig, dryRun: true }, flags, () => `[dry-run] Would write tracker "${id}" to ${file}`);
+      return;
+    }
+
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, `${JSON.stringify(nextConfig, null, 2)}\n`, { mode: 0o600 });
+
+    emit({ file, tracker, updated: existingIndex !== -1 }, flags, (payload) =>
+      `${payload.updated ? 'Updated' : 'Wrote'} tracker "${id}" in ${payload.file}`,
+    );
   },
 
   'config show'({ resolved, flags }) {
@@ -183,6 +309,7 @@ const commands = {
       [
         `Ecosystem: ${payload.ecosystem ?? 'unknown'}${payload.ecosystems.length > 1 ? ` (+ ${payload.ecosystems.slice(1).join(', ')})` : ''}`,
         `Test:      ${payload.test.command ?? '(none)'}${payload.test.source ? `   [${payload.test.source}]` : ''}`,
+        `Typecheck: ${payload.typecheck.command ?? '(none)'}${payload.typecheck.source ? `   [${payload.typecheck.source}]` : ''}`,
         `Lint:      ${payload.lint.command ?? '(none)'}${payload.lint.source ? `   [${payload.lint.source}]` : ''}`,
         `Format:    ${payload.format.command ?? '(none)'}${payload.format.source ? `   [${payload.format.source}]` : ''}`,
         ...payload.others.map(
@@ -194,14 +321,20 @@ const commands = {
   },
 
   branches({ flags, cwd }) {
-    const key = flags.key;
-    if (!key) throw new IssueToPrError(ErrorCode.INVALID_INPUT, '--key KEY is required');
+    const key = typeof flags.key === 'string' ? flags.key : null;
+    if (!key) throw new IssueToPrError(ErrorCode.INVALID_INPUT, `--key KEY is required\n  usage: ${COMMAND_SPECS.branches.usage}`);
     const branches = findIssueBranches({ cwd, issueKey: key });
-    emit({ key, branches, current: currentBranch({ cwd }) }, flags, (payload) =>
-      payload.branches.length === 0
-        ? `No branch mentions ${payload.key}.`
-        : payload.branches.join('\n'),
-    );
+    const worktrees = findIssueWorktrees({ cwd, issueKey: key });
+    emit({ key, branches, worktrees, current: currentBranch({ cwd }) }, flags, (payload) => {
+      if (payload.branches.length === 0 && payload.worktrees.length === 0) {
+        return `No branch mentions ${payload.key}.`;
+      }
+      const lines = [...payload.branches];
+      for (const wt of payload.worktrees) {
+        lines.push(`worktree: ${wt.path}${wt.branch ? ` [${wt.branch}]` : ''}`);
+      }
+      return lines.join('\n');
+    });
   },
 
   async 'issue list'({ resolved, flags, cwd }) {
@@ -211,8 +344,9 @@ const commands = {
       payload.issues.length === 0
         ? 'No issues matched.'
         : payload.issues
-            .map((issue) =>
-              `${issue.key}  [${issue.type}]  ${issue.priority ?? '-'}  ${issue.status ?? '-'}\n    ${issue.title}`,
+            .map(
+              (issue) =>
+                `${issue.key}  [${issue.type}]  ${issue.priority ?? '-'}  ${issue.status ?? '-'}\n    ${issue.title}`,
             )
             .join('\n'),
     );
@@ -220,10 +354,10 @@ const commands = {
 
   async 'issue get'({ resolved, flags, positional, cwd }) {
     const key = positional[0];
-    if (!key) throw new IssueToPrError(ErrorCode.INVALID_INPUT, 'usage: i2pr issue get KEY');
+    if (!key) throw new IssueToPrError(ErrorCode.INVALID_INPUT, `usage: ${COMMAND_SPECS['issue get'].usage}`);
 
     if (flags.download === true) {
-      throw new IssueToPrError(ErrorCode.INVALID_INPUT, 'usage: i2pr issue get KEY --download DIR');
+      throw new IssueToPrError(ErrorCode.INVALID_INPUT, `usage: ${COMMAND_SPECS['issue get'].usage}`);
     }
 
     const { client } = openTracker({ config: resolved.config, issueKey: key, trackerId: flags.tracker, cwd });
@@ -281,11 +415,16 @@ const commands = {
     const key = positional[0];
     const body = readBody(flags);
     if (!key || !body) {
-      throw new IssueToPrError(ErrorCode.INVALID_INPUT, 'usage: i2pr issue comment KEY --body-file -');
+      throw new IssueToPrError(ErrorCode.INVALID_INPUT, `usage: ${COMMAND_SPECS['issue comment'].usage}`);
     }
 
     const check = checkComment(body, resolved.config.conventions);
     warn(check.violations.map((violation) => `comment style: ${violation}`));
+
+    if (flags['dry-run']) {
+      emit({ key, body, check, dryRun: true }, flags, () => `[dry-run] Would comment on ${key} (${check.lines} lines, ${check.chars} chars)`);
+      return;
+    }
 
     const { client } = openTracker({ config: resolved.config, issueKey: key, trackerId: flags.tracker, cwd });
     const posted = await client.addComment(key, body);
@@ -295,13 +434,17 @@ const commands = {
   async 'issue transition'({ resolved, flags, positional, cwd }) {
     const [key, target] = positional;
     if (!key || !target) {
-      throw new IssueToPrError(ErrorCode.INVALID_INPUT, 'usage: i2pr issue transition KEY "In Progress"');
+      throw new IssueToPrError(ErrorCode.INVALID_INPUT, `usage: ${COMMAND_SPECS['issue transition'].usage}`);
     }
     if (resolved.config.tracker.transitions === 'off') {
       throw new IssueToPrError(
         ErrorCode.NOT_SUPPORTED,
         'issue transitions are disabled. Set tracker.transitions in your config to enable them.',
       );
+    }
+    if (flags['dry-run']) {
+      emit({ key, to: target, dryRun: true }, flags, () => `[dry-run] Would transition ${key} → ${target}`);
+      return;
     }
     const { client } = openTracker({ config: resolved.config, issueKey: key, trackerId: flags.tracker, cwd });
     const result = await client.transitionIssue(key, target);
@@ -314,7 +457,7 @@ const commands = {
       config: resolved.config,
       url: typeof flags.pr === 'string' && flags.pr.startsWith('http') ? flags.pr : undefined,
       number: typeof flags.pr === 'string' && !flags.pr.startsWith('http') ? Number(flags.pr) : undefined,
-      sourceBranch: flags.source,
+      sourceBranch: typeof flags.source === 'string' ? flags.source : undefined,
     });
 
     emit({ pullRequest }, flags, (payload) =>
@@ -330,7 +473,7 @@ const commands = {
 
   'pr create'({ resolved, flags, cwd }) {
     const { host, targetBranch } = openHost({ cwd, config: resolved.config });
-    const target = flags.target ?? targetBranch;
+    const target = typeof flags.target === 'string' ? flags.target : targetBranch;
     if (!target) {
       throw new IssueToPrError(
         ErrorCode.CONFIG_MISSING,
@@ -338,13 +481,32 @@ const commands = {
       );
     }
 
+    const draft = flags.draft !== false && resolved.config.conventions.pr.draft !== false;
+    const forkTarget = resolved.config.conventions.pr.forkTarget ?? 'upstream';
+    const body = readBody(flags) ?? '';
+
+    if (flags['dry-run']) {
+      if (!flags.title || typeof flags.title !== 'string') {
+        throw new IssueToPrError(ErrorCode.INVALID_INPUT, 'a pull request title is required');
+      }
+      if (!flags.source || typeof flags.source !== 'string') {
+        throw new IssueToPrError(ErrorCode.INVALID_INPUT, 'a source branch is required');
+      }
+      emit(
+        { title: flags.title, source: flags.source, target, draft, forkTarget, dryRun: true },
+        flags,
+        (payload) => `[dry-run] Would create PR "${payload.title}" (${payload.source} → ${payload.target}, draft=${payload.draft})`,
+      );
+      return;
+    }
+
     const created = host.createPullRequest({
-      title: flags.title,
-      body: readBody(flags) ?? '',
-      source: flags.source,
+      title: typeof flags.title === 'string' ? flags.title : '',
+      body,
+      source: typeof flags.source === 'string' ? flags.source : '',
       target,
-      draft: flags.draft !== false && resolved.config.conventions.pr.draft !== false,
-      forkTarget: resolved.config.conventions.pr.forkTarget ?? 'upstream',
+      draft,
+      forkTarget,
     });
 
     if (created.alreadyExisted) {
@@ -366,7 +528,7 @@ const commands = {
       config: resolved.config,
       url: isUrl ? flags.pr : undefined,
       number: !isUrl && typeof flags.pr === 'string' ? Number(flags.pr) : undefined,
-      sourceBranch: flags.source,
+      sourceBranch: typeof flags.source === 'string' ? flags.source : undefined,
     });
 
     if (!pullRequest) {
@@ -379,7 +541,7 @@ const commands = {
 
     const excludeAuthors = flags['include-self'] ? [] : [host.viewer()].filter(Boolean);
     const { feedback, warnings } = host.listFeedback(pullRequest, {
-      since: flags.since,
+      since: typeof flags.since === 'string' ? flags.since : null,
       includeResolved: Boolean(flags['include-resolved']),
       excludeAuthors,
     });
@@ -399,27 +561,64 @@ const commands = {
     );
   },
 
+  'pr checks'({ resolved, flags, cwd }) {
+    const isUrl = typeof flags.pr === 'string' && flags.pr.startsWith('http');
+    const { host, pullRequest, sourceBranch } = resolveReview({
+      cwd,
+      config: resolved.config,
+      url: isUrl ? flags.pr : undefined,
+      number: !isUrl && typeof flags.pr === 'string' ? Number(flags.pr) : undefined,
+      sourceBranch: typeof flags.source === 'string' ? flags.source : undefined,
+    });
+
+    if (!pullRequest) {
+      throw new IssueToPrError(
+        ErrorCode.PR_NOT_FOUND,
+        `no open pull request for ${flags.source ?? sourceBranch ?? 'the current branch'}.`,
+        { branch: flags.source ?? sourceBranch ?? null },
+      );
+    }
+
+    const status = host.listChecks(pullRequest);
+    emit({ pullRequest, ...status }, flags, (payload) =>
+      [
+        `PR #${payload.pullRequest.number}  overall=${payload.overall}  (${payload.checks.length} checks)`,
+        ...payload.checks.map(
+          (check) => `  [${check.bucket || check.state}] ${check.name}${check.url ? ` — ${check.url}` : ''}`,
+        ),
+      ].join('\n'),
+    );
+  },
+
   'convention branch'({ resolved, flags }) {
-    const issue = { key: flags.key, type: flags.type ?? 'Task', title: flags.summary ?? '' };
+    const issue = {
+      key: typeof flags.key === 'string' ? flags.key : '',
+      type: typeof flags.type === 'string' ? flags.type : 'Task',
+      title: typeof flags.summary === 'string' ? flags.summary : '',
+    };
     const branch = branchName({ issue, conventions: resolved.config.conventions });
     emit({ branch }, flags, (payload) => payload.branch);
   },
 
   'convention commit'({ resolved, flags }) {
-    const issue = { key: flags.key, type: flags.type ?? 'Task', title: flags.subject ?? '' };
+    const issue = {
+      key: typeof flags.key === 'string' ? flags.key : '',
+      type: typeof flags.type === 'string' ? flags.type : 'Task',
+      title: typeof flags.subject === 'string' ? flags.subject : '',
+    };
     const message = commitMessage({
       issue,
       conventions: resolved.config.conventions,
-      scope: flags.scope ?? null,
-      module: flags.module ?? null,
-      subject: flags.subject,
+      scope: typeof flags.scope === 'string' ? flags.scope : null,
+      module: typeof flags.module === 'string' ? flags.module : null,
+      subject: typeof flags.subject === 'string' ? flags.subject : undefined,
     });
     const title = pullRequestTitle({
       issue,
       conventions: resolved.config.conventions,
-      scope: flags.scope ?? null,
-      module: flags.module ?? null,
-      subject: flags.subject,
+      scope: typeof flags.scope === 'string' ? flags.scope : null,
+      module: typeof flags.module === 'string' ? flags.module : null,
+      subject: typeof flags.subject === 'string' ? flags.subject : undefined,
     });
     emit({ commit: message, prTitle: title }, flags, (payload) =>
       `commit:   ${payload.commit}\npr title: ${payload.prTitle}`,
@@ -437,7 +636,7 @@ const commands = {
 
   'convention check-comment'({ resolved, flags }) {
     const body = readBody(flags);
-    if (body === null) throw new IssueToPrError(ErrorCode.INVALID_INPUT, 'pass --body or --body-file -');
+    if (body === null) throw new IssueToPrError(ErrorCode.INVALID_INPUT, `usage: ${COMMAND_SPECS['convention check-comment'].usage}`);
     const check = checkComment(body, resolved.config.conventions);
     emit(check, flags, (payload) =>
       payload.ok
@@ -447,34 +646,55 @@ const commands = {
   },
 
   'convention test-url'({ resolved, flags }) {
+    if (!flags.key || typeof flags.key !== 'string') {
+      throw new IssueToPrError(ErrorCode.INVALID_INPUT, `usage: ${COMMAND_SPECS['convention test-url'].usage}`);
+    }
     const url = testUrl(resolved.config.testUrlPattern, flags.key);
     emit({ url }, flags, (payload) => payload.url ?? '(testUrlPattern is not set)');
   },
 };
 
 async function main(argv) {
-  if (argv.length === 0 || argv.includes('--help') || argv.includes('-h')) {
+  if (argv.length === 0) {
     process.stdout.write(USAGE);
     return 0;
   }
 
   const { positional, flags, overrides } = parseArgs(argv);
-  const cwd = flags.cwd ?? process.cwd();
-
   const twoWord = positional.slice(0, 2).join(' ');
-  const handler = commands[twoWord] ?? commands[positional[0]];
-  if (!handler) {
+  const commandName = commands[twoWord] ? twoWord : commands[positional[0]] ? positional[0] : null;
+
+  if (flags.help) {
+    if (commandName && COMMAND_SPECS[commandName]) {
+      process.stdout.write(renderSubcommandHelp(commandName, COMMAND_SPECS[commandName]));
+    } else {
+      process.stdout.write(USAGE);
+    }
+    return 0;
+  }
+
+  if (!commandName) {
     process.stderr.write(`ERROR: INVALID_INPUT: unknown command "${positional.join(' ')}"\n\n${USAGE}`);
     return 1;
   }
-  const rest = commands[twoWord] ? positional.slice(2) : positional.slice(1);
+
+  const spec = COMMAND_SPECS[commandName];
+  validateFlags(flags, spec?.flags ?? [], spec?.usage ?? '');
+
+  const cwd = typeof flags.cwd === 'string' ? flags.cwd : process.cwd();
+  const rest = commandName.includes(' ') ? positional.slice(2) : positional.slice(1);
 
   const resolved = resolveConfig({ cwd, flags: overrides });
-  await handler({ resolved, flags, positional: rest, cwd });
+  await commands[commandName]({ resolved, flags, positional: rest, cwd });
   return 0;
 }
 
-const wantsJson = parseArgs(process.argv.slice(2)).flags.format === 'json';
+let wantsJson = false;
+try {
+  wantsJson = parseArgs(process.argv.slice(2)).flags.format === 'json';
+} catch {
+  wantsJson = process.argv.some((arg, i, arr) => arg === '--format=json' || (arg === '--format' && arr[i + 1] === 'json'));
+}
 
 try {
   process.exitCode = await main(process.argv.slice(2));

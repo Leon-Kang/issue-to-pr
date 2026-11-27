@@ -13,25 +13,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
+import { parseArgs, validateFlags } from '../lib/cli-args.js';
+
 const PACKAGE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SKILL_NAME = 'issue-to-pr';
 const PAYLOAD = ['SKILL.md', 'references', 'lib', 'bin', 'docs'];
-
-function parseArgs(argv) {
-  const flags = {};
-  for (let index = 0; index < argv.length; index += 1) {
-    const token = argv[index];
-    if (!token.startsWith('--')) continue;
-    const name = token.slice(2);
-    const next = argv[index + 1];
-    if (next === undefined || next.startsWith('--')) flags[name] = true;
-    else {
-      flags[name] = next;
-      index += 1;
-    }
-  }
-  return flags;
-}
 
 function candidates() {
   const home = homedir();
@@ -81,9 +67,10 @@ function install(target) {
   return { target, upgrade, stale };
 }
 
-const flags = parseArgs(process.argv.slice(2));
+const { flags } = parseArgs(process.argv.slice(2));
+validateFlags(flags, ['target', 'all', 'yes', 'list'], 'npx @liangnkang/issue-to-pr [--all --yes | --target PATH | --list]');
 
-if (flags.help || flags.h) {
+if (flags.help) {
   process.stdout.write(`issue-to-pr installer
 
 USAGE

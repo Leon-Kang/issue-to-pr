@@ -27,6 +27,9 @@ with the code and is only as trustworthy as the code.
 i2pr config init --id acme --type jira \
   --site https://acme.atlassian.net --email you@acme.test \
   --token-env ACME_TOKEN --projects PROJ,DFT
+
+# Add a second tracker without overwriting the first:
+i2pr config init --id oss --type github-issues --repo owner/repo
 ```
 
 Then, in each repository the user works in:

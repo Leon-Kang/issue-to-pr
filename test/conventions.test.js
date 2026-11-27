@@ -250,7 +250,7 @@ test('a JavaScript repository with a Rust crate does not borrow cargo for lint a
   const detected = detectToolchain({
     cwd: '/r',
     fs: fakeFs({
-      '/r/package.json': JSON.stringify({ scripts: { test: 'jest', 'lint:src': 'biome lint .' } }),
+      '/r/package.json': JSON.stringify({ scripts: { test: 'jest' } }),
       '/r/yarn.lock': '',
       '/r/Cargo.toml': '[package]',
     }),
@@ -260,6 +260,43 @@ test('a JavaScript repository with a Rust crate does not borrow cargo for lint a
   assert.equal(detected.test.command, 'yarn run test');
   assert.equal(detected.lint.command, null);
   assert.equal(detected.format.command, null);
+});
+
+test('detects typecheck and lint:src scripts in TypeScript workspaces', () => {
+  const detected = detectToolchain({
+    cwd: '/r',
+    fs: fakeFs({
+      '/r/package.json': JSON.stringify({
+        scripts: { test: 'jest', 'lint:tsc': 'tsc --noEmit', 'lint:src': 'biome lint .' },
+      }),
+      '/r/yarn.lock': '',
+    }),
+  });
+
+  assert.equal(detected.typecheck.command, 'yarn run lint:tsc');
+  assert.equal(detected.lint.command, 'yarn run lint:src');
+});
+
+test('GitHub issue references and Jira URLs normalize cleanly in branch and commit templates', () => {
+  assert.equal(
+    branchName({ issue: { key: 'acme/web#42', type: 'Bug', title: 'Fix header' }, conventions }),
+    'fix/42-fix-header',
+  );
+  assert.equal(
+    branchName({
+      issue: { key: 'https://acme.atlassian.net/browse/PROJ-482?focusedCommentId=1', type: 'Story', title: 'Popup' },
+      conventions,
+    }),
+    'feature/PROJ-482-popup',
+  );
+  assert.equal(
+    commitMessage({ issue: { key: 'https://github.com/acme/web/issues/42', type: 'Bug', title: 'Fix' }, conventions, scope: 'ui', subject: 'fix modal' }),
+    'fix(ui): #42 fix modal',
+  );
+  assert.throws(
+    () => resolvePrBodySource({ conventions: { ...conventions, pr: { ...conventions.pr, bodyTemplate: 'docs/pr.md' } }, repoRoot: null, fs: fakeFs({}) }),
+    { code: 'CONFIG_INVALID' },
+  );
 });
 
 test('the ecosystem that carries the tests is primary, even behind a tooling package.json', () => {

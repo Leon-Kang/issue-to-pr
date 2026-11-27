@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createGitHubHost, parsePullRequestUrl } from '../lib/git-host/github.js';
-import { findIssueBranches, parseAnyReviewUrl } from '../lib/git-host/index.js';
+import { createGitLabHost } from '../lib/git-host/gitlab.js';
+import { findIssueBranches, findIssueWorktrees, parseAnyReviewUrl } from '../lib/git-host/index.js';
 
 const REPO = {
   provider: 'github',
@@ -349,4 +350,93 @@ test('branch lookup for PROJ-1 does not match PROJ-12', () => {
   ]);
   assert.deepEqual(findIssueBranches({ run, issueKey: 'PROJ-12' }), ['feature/PROJ-12-avatars']);
   assert.deepEqual(findIssueBranches({ run, issueKey: 'PROJ-9' }), []);
+});
+
+test('fork findPullRequest looks in upstream and routes feedback and checks there', () => {
+  const { run, calls } = stub({
+    'repo view': {
+      stdout: JSON.stringify({
+        isFork: true,
+        parent: { owner: { login: 'upstream-org' }, name: 'web' },
+      }),
+    },
+    'pr list': (_, key) => ({
+      stdout: key.includes('upstream-org/web') && key.includes('--head acme:fix/PROJ-1-header-overlap')
+        ? JSON.stringify([{ ...PR_JSON, number: 77, url: 'https://ghe.example.com/upstream-org/web/pull/77' }])
+        : '[]',
+    }),
+    'repos/upstream-org/web/issues/77/comments': { stdout: '[]' },
+    'repos/upstream-org/web/pulls/77/reviews': {
+      stdout: JSON.stringify([
+        { user: { login: 'cursor-enterprise[bot]' }, body: '<!-- BUGBOT_REVIEW_STALE -->\nstale', state: 'COMMENTED', submitted_at: '2026-09-05T10:00:00Z' },
+      ]),
+    },
+    'api graphql': { stdout: JSON.stringify(inlinePage(0)) },
+    'pr checks': { code: 8, stdout: JSON.stringify([{ name: 'build', state: 'IN_PROGRESS', bucket: 'pending', link: 'https://ci/1' }]) },
+  });
+
+  const host = createGitHubHost({ repo: REPO, run });
+  const pr = host.findPullRequest({ sourceBranch: 'fix/PROJ-1-header-overlap' });
+  assert.equal(pr.number, 77);
+  assert.equal(pr.repoOwner, 'upstream-org');
+
+  const { feedback } = host.listFeedback(pr);
+  assert.equal(feedback.length, 0, 'stale Bugbot wrapper is dropped');
+
+  const checks = host.listChecks(pr);
+  assert.equal(checks.overall, 'pending');
+  assert.ok(calls.some((c) => c.key.includes('pr checks 77 --repo ghe.example.com/upstream-org/web')));
+});
+
+test('GitLab fork createPullRequest checks and reads back from upstream', () => {
+  let created = false;
+  const { run } = stub({
+    'git ls-remote': { code: 0, stdout: 'abc\trefs/heads/fix/PROJ-1\n' },
+    'projects/acme%2Fweb': {
+      stdout: JSON.stringify({
+        forked_from_project: { path_with_namespace: 'upstream-org/web', namespace: { full_path: 'upstream-org' }, path: 'web' },
+      }),
+    },
+    'mr list': (_, key) => ({
+      stdout:
+        created && key.includes('-R gitlab.example.com/upstream-org/web')
+          ? JSON.stringify([{ iid: 9, web_url: 'https://gitlab.example.com/upstream-org/web/-/merge_requests/9', title: 't', source_branch: 'fix/PROJ-1', target_branch: 'main', draft: true, state: 'opened' }])
+          : '[]',
+    }),
+    'mr create': () => {
+      created = true;
+      return { code: 0, stdout: 'https://gitlab.example.com/upstream-org/web/-/merge_requests/9\n' };
+    },
+  });
+
+  const gl = createGitLabHost({ repo: { ...REPO, provider: 'gitlab', host: 'gitlab.example.com' }, run });
+  const mr = gl.createPullRequest({ title: 't', body: 'b', source: 'fix/PROJ-1', target: 'main' });
+  assert.equal(mr.number, 9);
+  assert.equal(mr.projectSlug, 'upstream-org/web');
+});
+
+test('findIssueWorktrees locates an active worktree and GitHub #N keys match branches', () => {
+  const run = (cmd, args) => {
+    if (args[0] === 'worktree') {
+      return {
+        code: 0,
+        stdout: [
+          'worktree /work/app',
+          'HEAD 111',
+          'branch refs/heads/main',
+          '',
+          'worktree /work/app-PROJ-1',
+          'HEAD 222',
+          'branch refs/heads/feature/PROJ-1-login',
+        ].join('\n'),
+        stderr: '',
+      };
+    }
+    return { code: 0, stdout: 'fix/42-header\nfix/420-other\n', stderr: '' };
+  };
+
+  assert.deepEqual(findIssueWorktrees({ run, issueKey: 'PROJ-1' }), [
+    { path: '/work/app-PROJ-1', head: '222', branch: 'feature/PROJ-1-login' },
+  ]);
+  assert.deepEqual(findIssueBranches({ run, issueKey: 'acme/web#42' }), ['fix/42-header']);
 });

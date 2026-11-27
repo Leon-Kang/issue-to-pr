@@ -156,6 +156,7 @@ printf 'Fixed: …\nPR: …\n' | i2pr issue comment PROJ-482 --body-file -
 i2pr pr find --source fix/PROJ-482-actions
 i2pr pr create --title "fix(client): PROJ-482 keep actions visible" --source fix/PROJ-482-actions --body-file -
 i2pr pr feedback --since "$(git log -1 --format=%cI)"
+i2pr pr checks
 
 i2pr convention branch --key PROJ-482 --type Bug --summary "Message actions unreachable"
 i2pr convention commit --key PROJ-482 --type Bug --scope client --subject "keep the action row visible"
@@ -188,20 +189,21 @@ Things that are easy to get wrong, pinned by tests:
   the top.
 
 ```bash
-npm test        # 106 tests, no network, no CLI, no disk
+npm test        # 121 tests, no network, no CLI, no disk
 ```
 
 ## Development
 
 ```
 lib/errors.js         stable codes, output redaction
+lib/cli-args.js       strict flag parser (--flag=value, unknown-flag validation)
 lib/time.js           timestamp normalization
 lib/process.js        injectable child process access
 lib/config/           layered configuration and provenance
-lib/git-host/         detection, GitHub, GitLab
+lib/git-host/         detection, GitHub, GitLab, worktrees, CI checks
 lib/tracker/          Jira, GitHub Issues, ADF rendering
 lib/conventions/      branch, commit, PR body, comment templates
-lib/toolchain/        test/lint/format detection
+lib/toolchain/        test/typecheck/lint/format detection
 bin/i2pr.js           thin CLI
 SKILL.md              policy layer
 references/           progressive disclosure for the agent

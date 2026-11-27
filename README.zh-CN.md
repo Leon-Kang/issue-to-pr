@@ -122,6 +122,7 @@ printf 'Fixed: …\nPR: …\n' | i2pr issue comment PROJ-482 --body-file -
 i2pr pr find --source fix/PROJ-482-actions
 i2pr pr create --title "fix(client): PROJ-482 keep actions visible" --source fix/PROJ-482-actions --body-file -
 i2pr pr feedback --since "$(git log -1 --format=%cI)"
+i2pr pr checks
 
 i2pr convention branch --key PROJ-482 --type Bug --summary "Message actions unreachable"
 i2pr convention commit --key PROJ-482 --type Bug --scope client --subject "keep the action row visible"
@@ -143,20 +144,21 @@ i2pr convention check-comment --body-file -
 - **`ORDER BY priority DESC`** 才是最高优先级在前；`ASC` 会把最低优先级排到最上面。
 
 ```bash
-npm test        # 106 个测试，不联网、不调 CLI、不碰磁盘
+npm test        # 121 个测试，不联网、不调 CLI、不碰磁盘
 ```
 
 ## 开发
 
 ```
 lib/errors.js         稳定错误码、输出脱敏
+lib/cli-args.js       严格参数解析（--flag=value、未知参数校验）
 lib/time.js           时间戳归一化
 lib/process.js        可注入的子进程访问
 lib/config/           分层配置与来源追踪
-lib/git-host/         检测、GitHub、GitLab
+lib/git-host/         检测、GitHub、GitLab、worktree、CI 检查
 lib/tracker/          Jira、GitHub Issues、ADF 渲染
 lib/conventions/      分支、commit、PR 正文、评论模板
-lib/toolchain/        test/lint/format 探测
+lib/toolchain/        test/typecheck/lint/format 探测
 bin/i2pr.js           薄 CLI
 SKILL.md              策略层
 references/           给 agent 的渐进披露文档

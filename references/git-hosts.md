@@ -34,10 +34,11 @@ not just confirming what was already written down.
 
 ## Forks
 
-`i2pr pr create` checks whether the repository is a fork. When it is, the pull
-request opens against the **upstream** with an `owner:branch` head — which is
-what working from a fork means. Tell the user where it will open; the output's
-`targetRepo` says which repository received it.
+`i2pr pr create`, `i2pr pr find`, `i2pr pr feedback` and `i2pr pr checks` all
+check whether the repository is a fork. When it is, the pull request opens
+against — and is looked up on — the **upstream** with an `owner:branch` head,
+which is what working from a fork means. Tell the user where it will open; the
+output's `targetRepo` says which repository received it.
 
 To keep pull requests inside the fork, set
 `conventions.pr.forkTarget` to `"origin"`.
@@ -69,7 +70,19 @@ When `resolved=unknown` appears, the review-threads API was unavailable and a
 warning was printed. Say so — some of those threads may already be settled.
 
 `--since` uses the last commit date, which `git commit --amend` and rebase
-rewrite. After rewriting history, prefer an explicit timestamp.
+rewrite. After rewriting history — or when resuming an unfinished batch — run
+`i2pr pr feedback` without `--since` to see all remaining unresolved threads.
+
+## CI checks
+
+```bash
+i2pr pr checks                                       # current branch
+i2pr pr checks --pr <URL>                            # any directory
+```
+
+Returns `overall` (`pass`, `fail`, `pending`, or `none`) alongside each check's
+bucket and link, handling `gh pr checks`'s non-zero exit codes for pending and
+failing runs cleanly.
 
 ## Provider differences
 

@@ -168,6 +168,22 @@ test('a single configured tracker needs no default', () => {
   assert.equal(selectTracker({ trackers: [{ id: 'only' }] }, { issueKey: 'X-1' }).id, 'only');
 });
 
+test('Jira and GitHub Issues trackers coexist and route by key or URL shape', () => {
+  const config = {
+    trackers: [
+      { id: 'corp-jira', type: 'jira', site: 'https://corp.atlassian.net', projects: ['PROJ'] },
+      { id: 'oss-gh', type: 'github-issues', host: 'github.com', repo: 'acme/web' },
+    ],
+    defaultTracker: 'corp-jira',
+  };
+
+  assert.equal(selectTracker(config, { issueKey: 'acme/web#42' }).id, 'oss-gh');
+  assert.equal(selectTracker(config, { issueKey: '#42' }).id, 'oss-gh');
+  assert.equal(selectTracker(config, { issueKey: 'https://github.com/acme/web/issues/42' }).id, 'oss-gh');
+  assert.equal(selectTracker(config, { issueKey: 'PROJ-99' }).id, 'corp-jira');
+  assert.equal(selectTracker(config, { issueKey: 'https://corp.atlassian.net/browse/OTHER-7' }).id, 'corp-jira');
+});
+
 test('require_ points at the file to edit', () => {
   const resolved = resolveConfig({ cwd: '/work/app', env: BASE_ENV, fs: fakeFs({ '/work/app/.git': '' }) });
   assert.throws(() => require_(resolved, 'repo.targetBranch', 'Detect it or set it.'), {

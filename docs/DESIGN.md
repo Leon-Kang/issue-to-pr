@@ -48,6 +48,7 @@ detectRepository({ cwd, remoteName })                          -> Repository
 findPullRequest(repo, { sourceBranch | number | url })         -> PullRequest | null
 createPullRequest(repo, { title, body, source, target, draft }) -> PullRequest
 listFeedback(repo, pr, { since, includeResolved, excludeAuthors }) -> Feedback[]
+listChecks(repo, pr)                                               -> { overall, checks }
 capabilities()                                                  -> { nativeDraft, ... }
 ```
 
@@ -169,6 +170,7 @@ i2pr issue transition KEY TO
 i2pr pr find      [--source BRANCH | --pr NUMBER|URL]
 i2pr pr create    --title T --source BRANCH [--target B] [--body-file PATH|-] [--no-draft]
 i2pr pr feedback  [--source BRANCH | --pr NUMBER|URL] [--since ISO8601] [--include-resolved] [--include-self]
+i2pr pr checks    [--source BRANCH | --pr NUMBER|URL]
 i2pr convention branch --key KEY --type TYPE --summary TEXT
 i2pr convention commit --key KEY --type TYPE --subject TEXT [--scope S] [--module M]
 i2pr convention pr-body

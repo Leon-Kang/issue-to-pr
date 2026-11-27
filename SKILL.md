@@ -1,6 +1,6 @@
 ---
 name: issue-to-pr
-description: "Take an issue from a tracker to a reviewed pull request, with human approval gates. Lists your assigned issues, gathers intel, gets a plan approved, fixes the code, opens a draft pull request, and comments back on the issue. Also handles reviewer feedback rounds. Works with Jira Cloud, Jira Server/Data Center and GitHub Issues, against GitHub, GitHub Enterprise and GitLab. Use this skill whenever the user mentions a ticket or issue, fixing one, listing their work, opening a PR from an issue, or responding to review feedback. Trigger phrases include: 'fix PROJ-123', 'show my tickets', 'my issues', 'what should I work on', 'continue fixing', 'apply feedback', 'address the review comments', 'open a PR for this ticket', 'list my bugs'."
+description: "Use when the user pastes an issue URL or pull/merge request URL, names a ticket or issue key (e.g. PROJ-123, #42), or asks to list assigned issues/tickets/bugs, plan or fix an issue, open a PR/MR for a ticket, check CI or review comments, or address reviewer feedback across Jira, GitHub Issues, GitHub/GHES, or GitLab."
 ---
 
 # Issue to pull request
@@ -12,7 +12,12 @@ issue → recon → intel gate → plan gate → code → verify → review → 
 Everything provider-specific lives behind one CLI, `i2pr`. This file is policy:
 where the gates are, what counts as enough information, and how feedback is
 triaged. Do not reach past `i2pr` to `gh`, `glab`, or a tracker REST API for
-anything it already does.
+anything `i2pr` already does.
+
+**Repository rules win.** Project instructions (`AGENTS.md`, `CLAUDE.md`,
+`.cursor/rules/`, git/agent hooks, PR templates) override this skill's defaults
+on testing, linting, formatting, branching, and PR body structure. Read them
+during recon before proposing commands or tests.
 
 **Invoking `i2pr`.** Check once per session:
 
@@ -20,68 +25,68 @@ anything it already does.
 command -v i2pr || echo "use: node <SKILL_DIR>/bin/i2pr.js"
 ```
 
-If it is on PATH, use `i2pr` directly. Otherwise call
-`node <SKILL_DIR>/bin/i2pr.js`, where `SKILL_DIR` is the directory holding this
-file. It needs no install step and has no dependencies. Every example below
-writes the short form.
+If it is on PATH, use `i2pr` directly; otherwise call
+`node <SKILL_DIR>/bin/i2pr.js`, where `SKILL_DIR` is this file's directory.
 
 ## The three gates
 
-They apply to **new work on an issue**. Never work around them, never merge them
-into one message.
+They apply to **new work on an issue**. Never work around them, never merge
+a gate that needs an answer with the next phase.
 
 1. **Intel gate** — if the issue is under-specified, say exactly what is missing
    and why, then stop. Do not guess a reasonable interpretation.
-2. **Plan gate** — present a plan and wait for explicit approval before writing
-   to any file, creating a branch, or running a formatter.
-3. **Push gate** — present the diff and the exact commit message, and wait for
-   explicit approval before committing and pushing.
+2. **Plan gate** — present a six-section plan and wait for explicit approval
+   before writing to any repo file, creating a branch, or running a formatter.
+3. **Push gate** — present the staged diff stat and the exact commit message,
+   and wait for explicit approval before committing and pushing.
 
-Approval means the user says to proceed. A question, a comment, or silence is not
-approval. Opening a pull request and commenting on the issue are separate opt-ins
-after the push gate.
+Approval means the user explicitly says to proceed. A question, a comment, or
+silence is not approval. Opening a pull request and commenting on the issue are
+separate opt-ins after the push gate.
 
 ## Which workflow am I in
 
 Feedback rounds skip the intel and plan gates, so getting this wrong skips the
 gates entirely. **Never decide from the user's wording alone** — phrases like
-"continue fixing PROJ-123" fit both cases. Check the state of the world first:
+"continue fixing PROJ-123" or pasting a bare URL fit multiple cases. Check the
+state of the repository first:
 
 ```bash
-i2pr branches --key PROJ-123 --format json     # is there already a branch?
-i2pr pr find --source <that branch>            # is it already under review?
+i2pr branches --key PROJ-123 --format json     # existing branches + active worktrees
+i2pr pr find --source <that branch>            # open PR/MR (checks upstream on forks)
 ```
 
 | What you find | Workflow |
 |---|---|
+| A pull/merge request URL was pasted | **3 — feedback** |
 | An open pull request for the branch | **3 — feedback**, gates skipped |
-| A pushed branch, no pull request | **3 — feedback**, but read the issue comments, not a PR |
-| A local-only branch with commits | **Ask.** It may be abandoned work or work in progress |
+| A pushed branch, no pull request | **3 — feedback**, read issue comments |
+| A local-only branch with commits | **Ask.** May be WIP or abandoned |
 | No branch at all | **2 — new work**, all three gates |
-| A pull request URL was pasted | **3 — feedback** |
 | The user said "plan only" | **4 — dry run** |
 
-When the signals disagree, ask. Guessing wrong here either re-does finished work
-or skips the approval the user was relying on.
+When signals disagree, ask. If `i2pr branches` shows the branch is already
+checked out in another worktree, work in that worktree (`--cwd <path>`) rather
+than checking it out a second time.
 
 ## Setup
 
-Run this once. If any step fails, read `references/setup.md` before improvising.
+Run once per repo; if any step fails, read `references/setup.md` before improvising.
 
 ```bash
-i2pr config show                # what is configured, and which file each value came from
-i2pr repo detect                # provider, repository and target branch from the git remote
-i2pr toolchain detect           # how this repo tests, lints and formats
+i2pr config show                # effective config + which file each value came from
+i2pr repo detect                # provider, repository, and target branch
+i2pr toolchain detect           # test, typecheck, lint, and format commands
 ```
 
-- Tracker access: **prefer an MCP server when one is connected** — it needs no
-  credential, and the Atlassian MCP can download attachments too. `i2pr issue …`
-  is the path when there is no MCP. See `references/trackers.md`.
+- Tracker access: **prefer a connected MCP server** — it needs no credential,
+  and the Atlassian MCP downloads attachments too. `i2pr issue …` is the path
+  when no MCP is connected (accepts both `PROJ-123` / `#42` keys and full URLs).
+  See `references/trackers.md`.
 - Git host access: `gh auth login --hostname HOST` or `glab auth login --hostname HOST`.
-  Never ask for or store a git host token; the CLIs own those.
-- If `i2pr repo detect` reports `TargetBranch: (unresolved)`, ask the user which
-  branch to target and write it to `.issue-to-pr.json`. Do not assume `main` or
-  `develop`.
+  Never ask for or store a git host token.
+- If `TargetBranch` is `(unresolved)`, ask the user and write `repo.targetBranch`
+  to `.issue-to-pr.json`. Never guess `main` or `develop`.
 
 ## Workflow 1 — list my issues
 
@@ -94,200 +99,185 @@ actionable one. Do not start work off the back of a list.
 
 ## Workflow 2 — fix an issue
 
-### Phase 0 — Recon (read-only: no branch, no edits)
+### Phase 0 — Recon (read-only: no branch, no repo edits)
 
 Work the whole checklist before forming an opinion.
 
-1. **The issue and its full comment thread.** `i2pr issue get KEY` returns both,
-   plus prose custom fields such as acceptance criteria and repro steps, which
-   many sites keep outside the description. Requirements, repro details, a branch
-   someone already started, and prior decisions live in comments at least as
-   often as in the description. When the issue links to another one for its spec,
-   read that one's comments and images too; designs are often revised there.
-2. **Images.** The output lists every image with the text it follows. If an
-   attachment is downloadable, fetch it and actually look at it — through the
-   MCP (see `references/trackers.md`), or:
+1. **Repository match.** Confirm the issue targets this repository (not a
+   sibling web/mobile/backend repo in the workspace). If it belongs to a sibling
+   checkout, switch to that repo before continuing; if it spans two repos, say so.
+2. **Issue, custom fields, and comments.** Read the description, prose custom
+   fields (acceptance criteria, repro steps, environment), and full comment
+   thread (`i2pr issue get KEY|URL` or MCP per `references/trackers.md`).
+3. **Linked specs and media.** When the issue links to a blocking/spec ticket, a
+   Confluence page, or a Figma frame, read those too (designs are often revised
+   in linked ticket comments — latest wins). Download every relevant image to
+   **`/tmp/i2pr-<KEY>/`** — **never inside the repository working tree**, even
+   if an MCP tool suggests a relative path — and inspect it:
    ```bash
    i2pr issue get KEY --download /tmp/i2pr-KEY
    ```
-   Then read the file. If it is not downloadable, say which filename you could
-   not read and what you needed from it — **never describe an image you have not
-   seen**, and never write "as shown in the screenshot" on faith.
-3. **Prior work.** `i2pr branches --key KEY` and `i2pr pr find`.
-4. **The code.** Find and *read* the files this touches. Naming them is not
-   reading them.
-5. **History.** `git log --oneline -20 -- <paths>` — has this area regressed before?
-6. **Verification path.** Which test, command, or manual step will prove the fix.
+   If an image or video cannot be downloaded, name the filename and what you
+   needed from it. **Never describe media you have not seen.**
+4. **Prior work and worktrees.** `i2pr branches --key KEY` and `i2pr pr find`.
+5. **Code and project rules.** Read the repo's `AGENTS.md` / `CLAUDE.md` and
+   *read* the actual source files the change touches. Naming files is not reading them.
+6. **History and verification.** `git log --oneline -20 -- <paths>`, and decide
+   which command or manual step proves the fix.
 
-Report a short recon summary before moving on.
+Output a compact **Recon Summary** (target repo & branch/worktree state, issue
+type & ask, files read, verification path) before moving to Gate 1.
 
 ### Phase 1 — Intel gate
 
 Ready to plan only if **all** of these hold:
 
-- The problem or goal is unambiguous.
-- A bug has repro steps or a trigger; a story has acceptance criteria.
-- The impact is traceable to specific files.
-- The expected result is stated, not inferred.
-- There is a concrete way to verify it.
-- Nothing essential exists only inside an image you could not read.
+- Target repository is confirmed.
+- Problem or goal is unambiguous.
+- Bugs have repro steps or a trigger; stories/tasks have acceptance criteria
+  (checked in custom fields as well as description).
+- Impact is traceable to specific files you have read.
+- Expected result is stated, not inferred.
+- A concrete verification path exists.
+- Nothing load-bearing lives only inside media/specs you could not read.
 
-If any fails, **stop and ask**, naming for each gap what is missing and why you
-need it. Offer to post the questions as an issue comment; post only if confirmed.
+If **any** fails, **stop and ask**, naming each gap and why you need it. Offer
+to post the questions as an issue comment; post only after confirmation.
 
 ### Phase 2 — Plan gate
 
-Present exactly six sections: **understanding / root cause** (2-3 lines),
-**files involved** (concrete paths), **change plan** (the actual edits),
-**verification** (command, manual steps, preview URL if configured),
-**risk and blast radius**, **branch and commit** (from `i2pr convention branch`
-and `i2pr convention commit`, so the team's conventions are used rather than
-invented).
+Present **all six sections** in order:
+1. **Understanding / root cause** (2-3 lines)
+2. **Files involved** (concrete paths)
+3. **Change plan** (the actual edits, as bullets)
+4. **Verification** (commands, manual steps, preview URL from `i2pr convention test-url` if configured)
+5. **Risk and blast radius**
+6. **Branch and commit** (from `i2pr convention branch` and `i2pr convention commit`)
 
-Then **stop**. Skip this gate only if the user explicitly said to for this issue.
+Then **stop** and wait for explicit approval. Skip only if the user explicitly
+waived this gate for this issue.
 
 ### Phase 3 — Branch (only after approval)
 
-```bash
-git status --short
-```
-
-If anything is uncommitted or untracked, **stop and ask** how to handle it.
-**Never stash automatically.**
-
-```bash
-git fetch origin
-git checkout --no-track -b "$(i2pr convention branch --key KEY --type TYPE --summary 'SUMMARY')" origin/<target>
-```
-
-Branch from `origin/<target>`, never the local `<target>`: a local copy that is
-behind puts stale code under the change, and one that has diverged stops
-`git pull --ff-only` cold.
-
-If the branch already exists, check it out and merge `origin/<target>` in. **If
-the merge conflicts, stop and ask** — do not resolve someone else's conflict
-silently, and do not `git checkout --theirs` your way out of it.
+1. If `i2pr branches --key KEY` reported an existing worktree for this issue,
+   switch to that worktree path and `git fetch origin`.
+2. Otherwise check `git status --short` in the target repo. If anything is
+   uncommitted or untracked, **never stash automatically** — stop and ask
+   whether to create an isolated worktree
+   (`git fetch origin && git worktree add ../<repo>-<KEY> -b "<branch>" origin/<target>`)
+   or wait while the user cleans the tree.
+3. In a clean tree:
+   ```bash
+   git fetch origin
+   git checkout --no-track -b "$(i2pr convention branch --key KEY --type TYPE --summary 'SUMMARY')" origin/<target>
+   ```
+   If the branch already exists locally, check it out and merge `origin/<target>`.
+   **If the merge conflicts, stop and ask** — never resolve someone else's
+   conflict silently.
 
 ### Phase 4 — Implement
 
-Implement the approved plan and nothing else. Add or update tests. If
-implementation shows the plan was wrong, return to Phase 2 with a corrected plan
-rather than quietly widening the scope.
+Implement the approved plan and nothing else. Add or update tests **unless** the
+repository's own rules/hooks forbid new tests (in which case only update
+existing tests whose expectations legitimately changed). If implementation shows
+the plan was wrong, return to Phase 2 with a corrected plan rather than widening
+scope silently.
 
 ### Phase 5 — Verify
 
-Use the commands from `i2pr toolchain detect`, and only those. A `(none)` result
-means this project has no such command — that is an answer, not a problem to
-route around. An `Also:` line lists another ecosystem in the repository; run its
-commands only when the change touches that code. Fix failures and re-run, up to three attempts, then report.
+Run the commands from the repository's instructions (`AGENTS.md` / `CLAUDE.md`)
+or `i2pr toolchain detect` (`test`, `typecheck`, `lint`, `format`). A `(none)`
+slot means none is configured — do not invent one. Run `Also:` ecosystem
+commands only when your diff touches that language. Fix failures caused by your
+change (up to 3 attempts); do not rewrite unrelated files to chase pre-existing warnings.
 
 ### Phase 6 — Code review (mandatory, before the push gate)
 
-1. Look for a review skill in this project (`.cursor/skills/`, `.agents/skills/`,
-   `.claude/skills/`, `.codex/skills/`, and the session's skills).
-2. If several match, prefer one that reviews a **local diff**. Nothing is pushed
-   yet, so a skill that wants a pull request URL cannot run — and a skill that
-   defaults to committed changes must be told to look at the **uncommitted
-   working tree**, or it will review an empty diff.
-3. If none exists, review it yourself against the whole change since the branch
-   point, new files included:
-   `git add -A && git diff --cached "$(git merge-base origin/<target> HEAD)"`. Does it fully
-   address the issue, are there unhandled edge cases, is it consistent with the
-   surrounding code, is the test coverage real.
-4. Fix every valid finding, re-run Phase 5, and summarize what was found and fixed.
+1. Check `git status --short` first. Make sure no scratch files, downloaded
+   attachments, or `.issue-to-pr.local.json` sit untracked in the repo; stage
+   **only** the intended files (`git add -- <intended-files>`).
+2. Look for a local-diff review skill in `.cursor/skills/`, `.agents/skills/`,
+   `.claude/skills/`, `.codex/skills/`, or session skills, and tell it to
+   include staged uncommitted changes against `origin/<target>`.
+3. If none exists, review `git diff --cached "$(git merge-base origin/<target> HEAD)"`
+   yourself: requirement coverage, edge cases, style consistency, and no stray files.
+4. Fix every valid finding, re-stage intended files, re-run Phase 5, and
+   summarize what was found and fixed.
 
 ### Phase 7 — Push gate
 
 Show what changed in 2-3 lines,
-`git add -A && git diff --cached --stat "$(git merge-base origin/<target> HEAD)"`, the verification
-evidence, and the exact commit message. Ask for approval. Only then:
+`git diff --cached --stat "$(git merge-base origin/<target> HEAD)"`,
+verification evidence, and the exact commit message. Wait for explicit approval.
+Only then:
 
 ```bash
-git add -A && git commit -m "$(i2pr convention commit --key KEY --type TYPE --scope SCOPE --subject 'SUBJECT')"
+git commit -m "$(i2pr convention commit --key KEY --type TYPE --scope SCOPE --subject 'SUBJECT')"
 git push -u origin <branch>
 ```
 
-### Phase 8 — Optional pull request and issue comment
+### Phase 8 — Optional pull request, CI check, and issue comment
 
-Both are opt-in and independent. Ask which the user wants.
+Ask whether the user wants a draft PR, an issue comment, both, or neither.
 
 ```bash
-i2pr convention pr-body                     # the template to fill; may be the repo's own
+i2pr convention pr-body
 i2pr pr create --title "$(i2pr convention commit … --format json | jq -r .prTitle)" \
                --source <branch> --body-file -
+i2pr pr checks --source <branch>            # optional: inspect CI status
 ```
 
-Say where the pull request will open when the repository is a fork — it targets
-the upstream by default. For the issue comment, see `references/conventions.md`;
-show the exact text and post only after confirmation.
+Say where the PR will open when working from a fork (`upstream` by default).
+Verify any issue comment with `i2pr convention check-comment` and post only
+after the user confirms the exact text.
 
 ## Workflow 3 — apply feedback
 
-**No intel gate, no plan gate, no push gate.** The issue was investigated, the
-plan was approved, and the branch is published; a reviewer asking for a null
-check does not need a six-section plan or a fourth approval.
+**No intel gate, no plan gate, no push gate** — the branch is already published.
 
-1. **Read the feedback.** Anything newer than the last commit, so finished work
-   is not re-addressed:
+1. **Sync and read feedback + CI.** Switch to the branch's worktree if one exists, `git fetch origin`, and if the worktree is clean and behind `origin/<branch>`, fast-forward (`git merge --ff-only origin/<branch>`) so cloud/remote commits are included before calculating `--since`:
    ```bash
    i2pr pr feedback --since "$(git log -1 --format=%cI)"
-   i2pr pr feedback --pr <URL>          # works from any directory
+   i2pr pr checks
    ```
-   Resolved threads and your own earlier comments are already filtered out. Also
-   read the issue comments with the same cutoff — reviewers use whichever channel
-   is at hand. **If there is no pull request**, `i2pr pr feedback` says so; the
-   issue comments are then the only source, which is expected, not an error.
-2. **Triage in one line per item** — `[source] what was asked → what you will do`
-   — and start working in the same turn. This list is so the user can interrupt a
-   misreading, not a gate.
-3. **Escalate single items, never the batch.** Stop and ask about an item only if
-   it is ambiguous or self-contradictory, two reviewers disagree, it needs a
-   design change beyond this diff, it touches files outside this change, it
-   conflicts with the acceptance criteria, it changes a public API or data schema,
-   or you cannot reproduce it. Everything else — naming, null checks, extracted
-   helpers, missing tests, copy — is just work. Ship the rest and ask about the one.
-4. **Fix surgically.** Check
-   `git add -A && git diff --cached "$(git merge-base origin/<target> HEAD)"` and change only what was flagged.
-   If review finds a real problem outside the feedback, report it rather than
-   silently expanding the diff.
-5. **Verify and review** — Phases 5 and 6.
-6. **Commit and push directly.** The branch is already under review, so an extra
-   round-trip buys nothing. Normal push only; `--force-with-lease` still needs
-   explicit approval, because rewriting history drops reviewers' context.
-7. Report what changed and the diff stat. Offer an issue comment.
+   Also read issue comments with the same cutoff. If `--since` returns 0 items
+   (e.g. after `amend`/`rebase`, or resuming an unfinished batch) or the user
+   asked for all open comments, run `i2pr pr feedback` **without `--since`** to
+   see every remaining unresolved thread, cross-checking `git log origin/<target>..HEAD`
+   so committed fixes are not redone.
+2. **Verify before changing code.** Output one triage line per item:
+   `[source] ask → action`.
+   - Clear code fix in scope → implement directly.
+   - Reviewer asked a question, or made a claim that contradicts the codebase or
+     AC → **verify against the code first** and draft a factual reply for the
+     user instead of blindly breaking working code.
+   - Ambiguous, contradictory between reviewers, out of scope, schema/public API
+     change, or conflicts with AC → **escalate that single item** while shipping
+     the clear ones.
+3. **Fix surgically.** Stage intended files and check
+   `git diff --cached "$(git merge-base origin/<target> HEAD)"` so unrelated
+   changes never slip in.
+4. **Verify and review** (Phases 5 and 6), then **commit and push directly**
+   (normal push only; `--force-with-lease` always requires explicit approval).
+5. Report what changed, the diff stat, and any drafted replies; offer an issue comment.
 
 ## Workflow 4 — plan only
 
-Run Phase 0 and Phase 1, output the Phase 2 plan, and stop. No branch, no edits,
-no pull request.
+Run Phase 0 and Phase 1, output the Phase 2 plan, and stop. No branch, no edits.
 
-## Rules
+## Red flags — stop immediately if you catch yourself thinking:
 
-1. **Recon before opinion.** Read the issue, its comments, and the code before
-   saying anything about how to fix it.
-2. **Under-specified means stop.** Name what is missing and why; never guess past
-   the intel gate.
-3. **Never describe an image you have not seen.** Download it and look, or say
-   you could not.
-4. **No edits before plan approval**; no commit or push before push-gate approval.
-5. **Never stash automatically**; never resolve a merge conflict silently.
-6. **Always code-review before the push gate**, and fix what it finds.
-7. **Conventions come from `i2pr convention …`**, never from memory. Branch
-   prefixes, commit format and PR body differ per repository, and the config
-   already knows which.
-8. **Issue status is not yours to change** unless `tracker.transitions` is
-   configured. Check `i2pr config show` rather than assuming either way.
-9. **Pull requests are drafts unless configured otherwise**, and `pr create`
-   never opens a duplicate.
-10. **Issue comments are status pings** — outcome and links, within the
-    configured limits. Verify with `i2pr convention check-comment` and post only
-    after the user confirms the exact text.
-11. **A warning on stderr is not noise.** "resolved state is unknown" means you
-    may be looking at settled threads; say so instead of dropping it.
+| Rationalization | Reality |
+|---|---|
+| "It's a 2-line fix, a 6-section plan is overkill" | Small fixes in the wrong place waste whole review rounds. Present the plan and wait. |
+| "I'll stash their uncommitted changes and pop later" | Never stash automatically. Offer a worktree or ask the user. |
+| "The MCP says save the screenshot to `./`, then `git add -A`" | Attachments go to `/tmp/i2pr-<KEY>/` only, and staging lists intended files explicitly. |
+| "The text is clear enough, I don't need to open the screenshot" | Designs are revised in screenshots. Download and read it, or flag an intel gap. |
+| "Reviewer said X, I'll just change it without checking" | Reviewers can misread context. Verify against the code and AC; escalate if it conflicts. |
 
 ## References
 
-- `references/setup.md` — first run, credentials, per-repo config
-- `references/trackers.md` — MCP versus CLI, Jira Cloud/DC, GitHub Issues, attachments
-- `references/git-hosts.md` — GitHub/GHES, GitLab, forks, feedback shapes
-- `references/conventions.md` — branch, commit, PR body and comment templates
+- `references/setup.md` — first run, multi-tracker setup, credentials, per-repo config
+- `references/trackers.md` — MCP vs CLI, Jira Cloud/DC, GitHub Issues, attachments
+- `references/git-hosts.md` — GitHub/GHES, GitLab, forks, CI checks, feedback shapes
+- `references/conventions.md` — branch, commit, PR body, and comment templates
