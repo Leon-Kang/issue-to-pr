@@ -582,7 +582,7 @@ const commands = {
     const status = host.listChecks(pullRequest);
     emit({ pullRequest, ...status }, flags, (payload) =>
       [
-        `PR #${payload.pullRequest.number}  overall=${payload.overall}  (${payload.checks.length} checks)`,
+        `PR #${payload.pullRequest.number}  overall=${payload.overall}  (${payload.checks.length} checks)  review=${payload.review?.decision ?? 'unknown'}  merge=${payload.review?.mergeState ?? 'unknown'}`,
         ...payload.checks.map(
           (check) => `  [${check.bucket || check.state}] ${check.name}${check.url ? ` — ${check.url}` : ''}`,
         ),

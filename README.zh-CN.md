@@ -144,7 +144,7 @@ i2pr convention check-comment --body-file -
 - **`ORDER BY priority DESC`** 才是最高优先级在前；`ASC` 会把最低优先级排到最上面。
 
 ```bash
-npm test        # 121 个测试，不联网、不调 CLI、不碰磁盘
+npm test        # 122 个测试，不联网、不调 CLI、不碰磁盘
 ```
 
 ## 开发

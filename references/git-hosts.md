@@ -56,8 +56,10 @@ conversation, and `inline` code comments with `path` and `line`.
 
 Four filters are applied for you, each for a reason:
 
-- **Resolved threads are dropped.** Re-addressing a settled thread wastes a
-  review round. `--include-resolved` brings them back.
+- **Resolved threads are dropped**, and so is a comment-only review summary
+  whose inline threads are all resolved — review bots post one per run, and
+  once its threads are settled it has nothing left to act on. Approvals and
+  change requests always stay. `--include-resolved` brings them all back.
 - **Your own comments are dropped.** Quoting your earlier reply back at the
   reviewer is noise. `--include-self` brings them back.
 - **Pagination runs to the end.** A truncated list is indistinguishable from a

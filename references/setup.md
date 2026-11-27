@@ -89,6 +89,21 @@ Two repositories, one install, different everything:
 }
 ```
 
+## Workspace rules (`LOCAL.md`)
+
+Some rules belong to a user's workspace and live in no repository file: a
+hook that forbids new tests, which repository a web ticket goes to, the lint
+script a team actually runs. Write them in `LOCAL.md` next to `SKILL.md`. The
+skill reads it before anything else and lets it override its defaults, and an
+install or upgrade never overwrites it.
+
+```markdown
+# Workspace rules — override SKILL.md
+- Web tickets → ~/work/web, app tickets → ~/work/app
+- Never add new test files or test cases; only update existing ones your change breaks
+- Verify with `yarn run lint:changed`
+```
+
 ## Troubleshooting
 
 | Error | Meaning |

@@ -44,7 +44,7 @@ function stub(routes = {}) {
   return { run, calls };
 }
 
-function inlinePage(count, { from = 0, resolved = false } = {}) {
+function inlinePage(count, { from = 0, resolved = false, reviewId = null } = {}) {
   return {
     data: {
       repository: {
@@ -63,6 +63,7 @@ function inlinePage(count, { from = 0, resolved = false } = {}) {
                     body: `inline ${from + index}`,
                     url: `https://ghe.example.com/c/${from + index}`,
                     createdAt: '2026-09-05T10:00:00Z',
+                    pullRequestReview: reviewId == null ? null : { databaseId: reviewId },
                   },
                 ],
               },
@@ -256,6 +257,51 @@ test('a bare COMMENTED review verdict is not reported as feedback', () => {
   assert.deepEqual(feedback.map((item) => item.state), ['APPROVED', 'CHANGES_REQUESTED']);
 });
 
+test('a COMMENTED review summary follows its threads; verdicts always stay', () => {
+  const thread = (reviewId, isResolved, body) => ({
+    isResolved,
+    isOutdated: false,
+    path: 'a.js',
+    line: 1,
+    comments: {
+      nodes: [{ author: { login: 'r' }, body, url: 'u', createdAt: '2026-09-05T10:00:00Z', pullRequestReview: { databaseId: reviewId } }],
+    },
+  });
+  const { run } = stub({
+    'issues/42/comments': { stdout: '[]' },
+    'pulls/42/reviews': {
+      stdout: JSON.stringify([
+        { id: 1, user: { login: 'bot[bot]' }, body: 'settled summary', state: 'COMMENTED', submitted_at: '2026-09-05T09:00:00Z' },
+        { id: 2, user: { login: 'bot[bot]' }, body: 'open summary', state: 'COMMENTED', submitted_at: '2026-09-05T09:01:00Z' },
+        { id: 3, user: { login: 'r' }, body: 'blocking verdict', state: 'CHANGES_REQUESTED', submitted_at: '2026-09-05T09:02:00Z' },
+        { id: 4, user: { login: 'r' }, body: 'plain review comment', state: 'COMMENTED', submitted_at: '2026-09-05T09:03:00Z' },
+      ]),
+    },
+    'api graphql': {
+      stdout: JSON.stringify({
+        data: {
+          repository: {
+            pullRequest: {
+              reviewThreads: {
+                pageInfo: { hasNextPage: false },
+                nodes: [thread(1, true, 'fixed'), thread(2, false, 'still open'), thread(3, true, 'addressed')],
+              },
+            },
+          },
+        },
+      }),
+    },
+  });
+
+  const { feedback } = createGitHubHost({ repo: REPO, run }).listFeedback({ number: 42 });
+  assert.deepEqual(feedback.map((item) => item.body), [
+    'open summary',
+    'blocking verdict',
+    'plain review comment',
+    'still open',
+  ]);
+});
+
 test('the since cutoff compares instants, so a +09:00 commit date keeps UTC feedback', () => {
   const { run } = stub({
     'issues/42/comments': {
@@ -368,11 +414,12 @@ test('fork findPullRequest looks in upstream and routes feedback and checks ther
     'repos/upstream-org/web/issues/77/comments': { stdout: '[]' },
     'repos/upstream-org/web/pulls/77/reviews': {
       stdout: JSON.stringify([
-        { user: { login: 'cursor-enterprise[bot]' }, body: '<!-- BUGBOT_REVIEW_STALE -->\nstale', state: 'COMMENTED', submitted_at: '2026-09-05T10:00:00Z' },
+        { id: 500, user: { login: 'review-bot[bot]' }, body: 'found 1 issue', state: 'COMMENTED', submitted_at: '2026-09-05T10:00:00Z' },
       ]),
     },
-    'api graphql': { stdout: JSON.stringify(inlinePage(0)) },
+    'api graphql': { stdout: JSON.stringify(inlinePage(1, { resolved: true, reviewId: 500 })) },
     'pr checks': { code: 8, stdout: JSON.stringify([{ name: 'build', state: 'IN_PROGRESS', bucket: 'pending', link: 'https://ci/1' }]) },
+    'pr view 77': { stdout: JSON.stringify({ reviewDecision: 'REVIEW_REQUIRED', mergeStateStatus: 'BLOCKED' }) },
   });
 
   const host = createGitHubHost({ repo: REPO, run });
@@ -381,10 +428,11 @@ test('fork findPullRequest looks in upstream and routes feedback and checks ther
   assert.equal(pr.repoOwner, 'upstream-org');
 
   const { feedback } = host.listFeedback(pr);
-  assert.equal(feedback.length, 0, 'stale Bugbot wrapper is dropped');
+  assert.equal(feedback.length, 0, 'a review summary whose only thread is resolved is dropped');
 
   const checks = host.listChecks(pr);
   assert.equal(checks.overall, 'pending');
+  assert.deepEqual(checks.review, { decision: 'REVIEW_REQUIRED', mergeState: 'BLOCKED' }, 'a comment is not an approval');
   assert.ok(calls.some((c) => c.key.includes('pr checks 77 --repo ghe.example.com/upstream-org/web')));
 });
 

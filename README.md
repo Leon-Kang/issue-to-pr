@@ -189,7 +189,7 @@ Things that are easy to get wrong, pinned by tests:
   the top.
 
 ```bash
-npm test        # 121 tests, no network, no CLI, no disk
+npm test        # 122 tests, no network, no CLI, no disk
 ```
 
 ## Development
