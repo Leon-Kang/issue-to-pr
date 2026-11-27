@@ -121,6 +121,7 @@ The point is not that the old value was wrong — it is that it was not configur
 | Issue status change | forbidden | `tracker.transitions`, default `off` |
 | Issue query | `status not in (Done, Cancelled)` | `statusCategory != Done`, which survives localized and custom workflows |
 | Test command | `package.json` only, yarn-first | toolchain detection across ecosystems, lockfile-aware |
+| Tests | "add or update tests", nothing more specific | every behavior change gets a test, a bug fix a failing one first; repositories decide the style, not whether |
 
 ## Correctness rules
 

@@ -13,13 +13,14 @@ Provider details live behind one CLI, `i2pr`: run `command -v i2pr`, and if it i
 
 **Local and repository rules win.**
 
-- Read `<SKILL_DIR>/LOCAL.md` first if it exists. It holds the user's workspace rules (which repository an issue belongs to, test policy, verification commands) and overrides this file.
-- The target repository's `AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`, hooks and PR template override this file on tests, commands, branch names and PR bodies.
-- A hook that blocks an edit is a repository rule too: report it, and never route around it.
+- Read `<SKILL_DIR>/LOCAL.md` first if it exists. It holds the user's workspace rules (which repository an issue belongs to, verification commands, internal hosts) and overrides this file's defaults.
+- The target repository's `AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`, hooks and PR template override this file on commands, branch names, PR bodies, and how tests are written and run.
+- Neither turns testing off: every behavior change gets a test (Phase 4).
+- If a hook blocks an edit, a test file included, report it and ask; never route around it.
 
 ## Gates
 
-On new work, never skip a gate and never fold one into the next step:
+On new work, never skip a gate unless the user explicitly says to for this issue, and never fold one into the next step:
 
 1. **Intel gate** — under-specified issue → name each gap and why it matters, then stop.
 2. **Plan gate** — six-section plan, then wait for explicit approval before any branch, file write, or formatter run.
@@ -65,7 +66,7 @@ Once per repository: `i2pr config show`, `i2pr repo detect`, `i2pr toolchain det
 1. Confirm the issue belongs to this repository and not a sibling one (web, mobile, backend). If not, switch checkouts.
 2. Read the issue, its prose custom fields (acceptance criteria, repro steps, environment) and every comment: `i2pr issue get KEY`. Follow linked issues and specs; designs get revised in comments, and the latest one wins. Download each relevant image to `/tmp/i2pr-KEY/`, never into a repository, and look at it: `i2pr issue get KEY --download /tmp/i2pr-KEY`. Never describe an image you have not opened.
 3. Check prior work: `i2pr branches --key KEY` and `i2pr pr find`.
-4. Read the repository's `AGENTS.md` / `CLAUDE.md`, then the code. **Read at most 8 source files in full**; locate everything else with search and cite the paths. If 8 is not enough, list the unread files in the summary and say why they matter.
+4. Read the repository's `AGENTS.md` / `CLAUDE.md`, then the code. Locate with search first; read in full the files the change touches or directly depends on, and cite the rest by path. Naming a file is not reading it.
 5. Run `git log --oneline -20 -- <paths>` and decide how the change will be verified.
 
 Report a **Recon Summary**: target repository and branch/worktree state · issue type and ask · files read · verification path.
@@ -87,7 +88,7 @@ Otherwise stop and ask, and offer to post the questions on the issue.
 1. Understanding / root cause
 2. Files
 3. Change plan
-4. Verification (with `i2pr convention test-url` if a preview URL is configured)
+4. Verification: the tests you will add or change, by name and file, plus the commands and a preview URL from `i2pr convention test-url` if one is configured
 5. Risk
 6. Branch and commit, from `i2pr convention branch` and `i2pr convention commit`
 
@@ -102,14 +103,22 @@ git checkout --no-track -b "$(i2pr convention branch --key KEY --type TYPE --sum
 
 If the branch exists, check it out and merge `origin/<target>`. A merge conflict means stop and ask.
 
-**Phase 4 — Implement** the approved plan and nothing else. Add or update tests unless the repository forbids new ones; then only update existing tests your change breaks. If the plan turns out wrong, go back to Phase 2.
+**Phase 4 — Implement** the approved plan and nothing else. Every behavior change gets a test, in the repository's existing test style and location:
+
+- **A bug fix** gets a regression test that reproduces the bug. Write it first and watch it fail, then fix the code.
+- **New or changed logic** gets tests for its normal cases, edges and errors.
+- **UI** is covered with what the repository already uses (component tests, stories, end-to-end).
+- **Existing tests** your change legitimately affects are updated. Never weaken or delete a test to make it pass.
+- **No test possible** (no test setup, or a hook blocks the file) → say so in the plan or at the push gate and propose an alternative. Never skip silently.
+
+If the plan turns out wrong, go back to Phase 2.
 
 **Phase 5 — Verify** with the repository's own commands, else `i2pr toolchain detect` (`test`, `typecheck`, `lint`, `format`). `(none)` means there is no such command; do not invent one. Run an `Also:` ecosystem's commands only when your diff touches that code. Fix what your change broke, up to 3 attempts; leave pre-existing warnings in other files alone.
 
 **Phase 6 — Review.**
 
 1. Run `git status --short`, then stage only the intended files: `git add -- <files>`. Downloaded images and `.issue-to-pr.local.json` never go in.
-2. Review the staged diff with a local-diff review skill (tell it to include staged, uncommitted changes), or yourself: `git diff --cached "$(git merge-base origin/<target> HEAD)"`.
+2. Review the staged diff with a local-diff review skill (tell it to include staged, uncommitted changes), or yourself: `git diff --cached "$(git merge-base origin/<target> HEAD)"`. Check that it fully addresses the issue, handles the edge cases, matches the surrounding code, and gives every behavior change a test that would fail without it.
 3. Fix the findings, re-verify, and summarize what you found and fixed.
 
 **Phase 7 — Push gate.** Show what changed in 2-3 lines, `git diff --cached --stat "$(git merge-base origin/<target> HEAD)"`, the verification results, and the exact commit message. After approval:
@@ -127,11 +136,12 @@ No gates.
 
 1. In the branch's worktree, run `git fetch origin`; if the tree is clean and behind `origin/<branch>`, run `git merge --ff-only`. Then run `i2pr pr feedback --since "$(git log -1 --format=%cI)"` and `i2pr pr checks`, and read the issue comments with the same cutoff. `pr checks` also reports the review decision and merge state; an "LGTM" comment is not an approval. If that shows nothing new, or the history was amended or rebased, run `pr feedback` without `--since`. A `resolved=unknown` warning means some threads may already be settled; say so.
 2. Write one line per item, `[source] ask → action`, then start working:
-   - clear and in scope → fix it;
+   - clear and in scope, a request for tests included → do it, with a test for any behavior you change;
    - a question, or a claim the code contradicts → check the code and draft a reply;
    - ambiguous, reviewers disagree, outside this diff, an API or schema change, or in conflict with the acceptance criteria → ask about that item only, and ship the rest.
-3. Stage only what you changed, verify (Phase 5), review (Phase 6), then commit and push. Never `--force-with-lease` without approval.
-4. Report the changes and any drafted replies, and offer an issue comment.
+3. Change only what was flagged. A real problem you find outside the feedback gets reported, not fixed silently in this diff.
+4. Stage only what you changed, verify (Phase 5), review (Phase 6), then commit and push. Never `--force-with-lease` without approval.
+5. Report the changes and any drafted replies, and offer an issue comment.
 
 ## Workflow 4 — plan only
 
@@ -148,11 +158,14 @@ Phases 0-2, then stop.
 | Thought | Instead |
 |---|---|
 | "It's a small fix, skip the plan" | Present the plan and wait. |
+| "It's a small change, no test needed" | Every behavior change gets a test; a bug fix gets one that fails first. |
+| "The test fails, adjust the assertion" | Fix the code. Change the test only if it was wrong, and say why. |
 | "I'll stash their changes for now" | Never stash. Use a worktree, or ask. |
 | "Save the attachment to `./`" | `/tmp/i2pr-KEY/` only, and stage explicit files. |
 | "The text is clear, no need to open the image" | Open it, or report it as an intel gap. |
 | "The reviewer said so, just change it" | Check the code first; reply or escalate if it conflicts. |
-| "Read every related file to be safe" | 8 files in full; search for the rest. |
+| "While I'm here, I'll fix this too" | Report it; feedback fixes touch only what was flagged. |
+| "Read every related file to be safe" | Search first; read in full what the change touches. |
 
 ## References
 
