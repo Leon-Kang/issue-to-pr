@@ -60,7 +60,7 @@ skill 自包含且零依赖，装在哪都能直接跑。配置放在 skill 目�
 ```bash
 i2pr config init --id acme --type jira \
   --site https://acme.atlassian.net --email you@acme.test \
-  --token-env ACME_TOKEN --projects PROJ,DFT
+  --token-env ACME_TOKEN --projects PROJ,APP
 
 cd ~/work/web && i2pr repo detect && i2pr toolchain detect
 ```

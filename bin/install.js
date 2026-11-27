@@ -17,7 +17,7 @@ import { parseArgs, validateFlags } from '../lib/cli-args.js';
 
 const PACKAGE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SKILL_NAME = 'issue-to-pr';
-const PAYLOAD = ['SKILL.md', 'references', 'lib', 'bin', 'docs'];
+const PAYLOAD = ['package.json', 'SKILL.md', 'references', 'lib', 'bin', 'docs'];
 
 function candidates() {
   const home = homedir();

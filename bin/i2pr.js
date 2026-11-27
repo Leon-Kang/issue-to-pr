@@ -78,7 +78,7 @@ const COMMAND_SPECS = {
     flags: ['id', 'type', 'site', 'deployment', 'email', 'token-env', 'projects', 'host', 'repo', 'default', 'force', 'dry-run'],
     usage: 'i2pr config init --id NAME --type jira|github-issues [--site URL] [--email E] [--token-env VAR] [--projects A,B] [--repo OWNER/REPO] [--default] [--force]',
     examples: [
-      'i2pr config init --id acme --type jira --site https://acme.atlassian.net --email you@acme.test --token-env ACME_TOKEN --projects PROJ,DFT',
+      'i2pr config init --id acme --type jira --site https://acme.atlassian.net --email you@acme.test --token-env ACME_TOKEN --projects PROJ,APP',
       'i2pr config init --id oss --type github-issues --repo owner/repo',
     ],
   },

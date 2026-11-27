@@ -26,7 +26,7 @@ with the code and is only as trustworthy as the code.
 ```bash
 i2pr config init --id acme --type jira \
   --site https://acme.atlassian.net --email you@acme.test \
-  --token-env ACME_TOKEN --projects PROJ,DFT
+  --token-env ACME_TOKEN --projects PROJ,APP
 
 # Add a second tracker without overwriting the first:
 i2pr config init --id oss --type github-issues --repo owner/repo

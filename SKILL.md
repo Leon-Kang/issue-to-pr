@@ -109,7 +109,7 @@ If the branch exists, check it out and merge `origin/<target>`. A merge conflict
 - **New or changed logic** gets tests for its normal cases, edges and errors.
 - **UI** is covered with what the repository already uses (component tests, stories, end-to-end).
 - **Existing tests** your change legitimately affects are updated. Never weaken or delete a test to make it pass.
-- **No test possible** (no test setup, or a hook blocks the file) → say so in the plan or at the push gate and propose an alternative. Never skip silently.
+- **No test setup or blocked by a hook** (`Test: (none)` with no existing test files in the repo, or a hook blocks the file) → do not commit an orphan test file that no repo script or CI runs; say so in the plan or at the push gate and ask whether to wire up a test runner (or propose an alternative). Never skip silently.
 
 If the plan turns out wrong, go back to Phase 2.
 
