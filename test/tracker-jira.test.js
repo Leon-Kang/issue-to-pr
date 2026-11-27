@@ -86,10 +86,62 @@ test('getIssue asks for comments, attachments and links explicitly', async () =>
   });
   await createJiraTracker({ tracker: CLOUD, fetch, env: ENV }).getIssue('PROJ-1');
 
-  const requested = new URL(calls[0].url).searchParams.get('fields').split(',');
-  for (const field of ['comment', 'attachment', 'issuelinks', 'description']) {
+  const issueCall = calls.find((call) => call.url.includes('/issue/PROJ-1'));
+  const requested = new URL(issueCall.url).searchParams.get('fields').split(',');
+  for (const field of ['comment', 'attachment', 'issuelinks', 'description', 'environment']) {
     assert.ok(requested.includes(field), `expected ${field} in the field list`);
   }
+});
+
+test('acceptance criteria and other prose custom fields are read by type, not by site-specific ID', async () => {
+  const acceptance = {
+    type: 'doc',
+    content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Close button hides the popup' }] },
+      { type: 'mediaSingle', content: [{ type: 'media', attrs: { type: 'file', id: 'm2', alt: 'popup.png' } }] },
+    ],
+  };
+  const { fetch, calls } = fakeFetch({
+    '/rest/api/3/field': {
+      payload: [
+        { id: 'customfield_11157', name: 'Acceptance Criteria', custom: true, schema: { custom: 'com.atlassian.jira.plugin.system.customfieldtypes:textarea' } },
+        { id: 'customfield_10400', name: 'Expected Result', custom: true, schema: { custom: 'com.atlassian.jira.plugin.system.customfieldtypes:textfield' } },
+        { id: 'customfield_10019', name: 'Rank', custom: true, schema: { custom: 'com.pyxis.greenhopper.jira:gh-lexo-rank' } },
+      ],
+    },
+    '/issue/PROJ-2': {
+      payload: {
+        key: 'PROJ-2',
+        fields: { summary: 'Signup popup', customfield_11157: acceptance, customfield_10400: '   ', customfield_10019: '0|i0abc' },
+      },
+    },
+  });
+
+  const issue = await createJiraTracker({ tracker: CLOUD, fetch, env: ENV }).getIssue('PROJ-2');
+
+  const requested = new URL(calls.find((call) => call.url.includes('/issue/PROJ-2')).url).searchParams.get('fields');
+  assert.match(requested, /customfield_11157/);
+  assert.doesNotMatch(requested, /customfield_10019/, 'Rank is not prose');
+  assert.deepEqual(issue.customFields.map((field) => field.name), ['Acceptance Criteria'], 'empty fields are dropped');
+  assert.match(issue.customFields[0].text, /Close button hides the popup/);
+  assert.equal(issue.attachmentAnchors.find((anchor) => anchor.filename === 'popup.png').location, 'field:Acceptance Criteria');
+  assert.equal(summarizeIntel(issue).hasExpected, true, 'the acceptance criteria count as a stated expectation');
+});
+
+test('a thread longer than the embedded page is read in full', async () => {
+  const comment = (id) => ({
+    id: String(id),
+    author: { displayName: 'r' },
+    created: `2026-09-05T0${id}:00:00.000+0000`,
+    body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: `c${id}` }] }] },
+  });
+  const { fetch } = fakeFetch({
+    '/comment?': { payload: { startAt: 0, maxResults: 100, total: 3, comments: [comment(1), comment(2), comment(3)] } },
+    '/issue/PROJ-3': { payload: { key: 'PROJ-3', fields: { summary: 's', comment: { total: 3, comments: [comment(1)] } } } },
+  });
+
+  const issue = await createJiraTracker({ tracker: CLOUD, fetch, env: ENV }).getIssue('PROJ-3');
+  assert.deepEqual(issue.comments.map((item) => item.body), ['c1', 'c2', 'c3']);
 });
 
 test('an issue is normalized with its comments, links and image anchors', async () => {
@@ -276,7 +328,8 @@ test('a transition is looked up by name and refused when unavailable', async () 
 test('an attachment is written to disk so the agent can actually read the image', async () => {
   const { mkdtempSync, readFileSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
-  const directory = mkdtempSync(`${tmpdir()}/i2pr-`);
+  // The directory does not exist yet, as with `--download /tmp/i2pr-KEY` on a first run.
+  const directory = `${mkdtempSync(`${tmpdir()}/i2pr-`)}/PROJ-482/shots`;
 
   const { fetch } = fakeFetch({ '/attach/9': { bytes: new TextEncoder().encode('PNGDATA').buffer } });
   const saved = await createJiraTracker({ tracker: CLOUD, fetch, env: ENV }).downloadAttachment(
